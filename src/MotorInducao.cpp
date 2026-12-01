@@ -9,12 +9,25 @@ MotorInducao::~MotorInducao()
 {
 }
 
-void MotorInducao::Start() { Estado = START; }
-void MotorInducao::Run()   { Estado = RUN; }
-void MotorInducao::Stop()  { Estado = STOP; }
+void MotorInducao::Start() {
+    if (Estado == AVARIADO) return;
+    Estado = START;
+}
+
+// O motor de inducao tem aquecimento intermedio (3 a 6 graus por hora)
+void MotorInducao::Run() {
+    Executar_Ciclo(3, 6);
+}
+
+void MotorInducao::Stop() {
+    if (Estado == AVARIADO) return;
+    Estado = STOP;
+}
+
 // Reiniciar = parar e voltar a arrancar
 void MotorInducao::Restart()
 {
+    if (Estado == AVARIADO) return;
     Stop();
     Start();
 }
@@ -23,4 +36,5 @@ bool MotorInducao::Estou_Quente()
 {
     return Valor_Temp_Atual >= Temp_Aviso;
 }
+
 string MotorInducao::Get_Tipo() const { return "MINDUCAO"; }

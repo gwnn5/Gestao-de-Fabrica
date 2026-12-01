@@ -61,8 +61,7 @@ class Motor : public Dispositivo
         // Usado na manutenção para repor uma temperatura normal.
         Faixa Get_Faixa_Verde() const { return Limites.verde; }
 
-        // Ainda sem implementação: o Relatorio usa EstadoParaString e
-        // CorParaString, definidas na Fabrica.cpp
+        // Devolvem o estado e a classe de temperatura em formato de texto.
         string GetEstadoString() const;
         string GetCorString() const;
 
@@ -81,6 +80,9 @@ class Motor : public Dispositivo
         // Textos usados pelo Mostrar.
         string Estado_Para_Texto() const;
         string Classe_Para_Texto() const;
+        // Executa um ciclo horario de funcionamento: verifica avaria,
+        // aquece dentro do intervalo indicado e incrementa as horas trabalhadas.
+        void Executar_Ciclo(int aquecimento_min, int aquecimento_max);
 };
 
 #endif // MOTOR_H

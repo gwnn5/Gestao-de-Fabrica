@@ -1,5 +1,6 @@
 #include "SensorFogo.h"
 #include <iostream>
+#include <cstdlib>
 
 using namespace std;
 
@@ -12,5 +13,26 @@ string SensorFogo::Get_Tipo() const {
 
 void SensorFogo::Mostrar(ostream &f) const {
     f << "[Fogo] ";
-    Sensor::Mostrar(f); 
+    Sensor::Mostrar(f);
+}
+
+// Em vez de variar o valor, o sensor de fogo apenas indica presenca (1) ou ausencia (0)
+void SensorFogo::Run() {
+    if (this->valor_atual == -1) {
+        return;
+    }
+
+    float chance_avaria = (rand() % 10000) / 100.0f;
+    if (chance_avaria < Get_Prob()) {
+        this->valor_atual = -1;
+        this->Avarias++;
+        return;
+    }
+
+    int chance_fogo = rand() % 500;
+    if (chance_fogo == 0) {
+        this->valor_atual = 1;
+    } else {
+        this->valor_atual = 0;
+    }
 }

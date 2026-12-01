@@ -9,12 +9,25 @@ MotorEletrico::~MotorEletrico()
 {
 }
 
-void MotorEletrico::Start() { Estado = START; }
-void MotorEletrico::Run()   { Estado = RUN; }
-void MotorEletrico::Stop()  { Estado = STOP; }
+void MotorEletrico::Start() {
+    if (Estado == AVARIADO) return;
+    Estado = START;
+}
+
+// O motor eletrico aquece mais devagar (1 a 3 graus por hora)
+void MotorEletrico::Run() {
+    Executar_Ciclo(1, 3);
+}
+
+void MotorEletrico::Stop() {
+    if (Estado == AVARIADO) return;
+    Estado = STOP;
+}
+
 // Reiniciar = parar e voltar a arrancar
 void MotorEletrico::Restart()
 {
+    if (Estado == AVARIADO) return;
     Stop();
     Start();
 }
@@ -23,4 +36,5 @@ bool MotorEletrico::Estou_Quente()
 {
     return Valor_Temp_Atual >= Temp_Aviso;
 }
+
 string MotorEletrico::Get_Tipo() const { return "MELETRICO"; }

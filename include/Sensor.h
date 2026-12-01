@@ -24,6 +24,11 @@ class Sensor : public Dispositivo {
         virtual ~Sensor();
         
         float Get_Valor() const;
+        // Atualiza a leitura do sensor (usado na reparacao durante a manutencao).
+        void Set_Valor(float novo_valor);
+        // Repoe o sensor num valor normal apos uma avaria (-1).
+        virtual void Reparar();
+
         // true se a leitura atual atingiu o valor de aviso.
         virtual bool Em_Alerta() const;
         

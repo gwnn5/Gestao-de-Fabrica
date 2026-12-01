@@ -15,6 +15,8 @@
 #include <fstream>
 #include <iostream>
 #include <cstdlib>   // rand(), usado na Manutenção
+#include <map>
+#include <utility>
 
 using namespace std;
 
@@ -62,8 +64,16 @@ Fabrica::Fabrica(User *ut)
     Hora_encerramento.horas = 18;
     Hora_encerramento.minutos = 0;
     Vizinhanca = 0;
-    Dimensao.x = 0;
-    Dimensao.y = 0;
+    Dimensao.x = 100;
+    Dimensao.y = 120;
+
+    // Faixas e probabilidades por omissao (substituidas pelos valores do XML no Load)
+    limElet = { {0, 80}, {81, 100}, {101, 500} };
+    limComb = { {0, 80}, {81, 100}, {101, 250} };
+    limInd  = { {0, 50}, {51, 70},  {71, 100} };
+    probElet = 0.01f;
+    probComb = 0.1f;
+    probInd  = 1.0f;
 }
 
 // Liberta a memória de todos os motores e sensores da fábrica.
@@ -106,6 +116,19 @@ Motor *Fabrica::Procurar_Motor(int id)
     return NULL;
 }
 
+// Procura um sensor pelo ID.
+// Devolve apontador para o sensor, ou NULL se nao existir.
+Sensor *Fabrica::Procurar_Sensor(int id)
+{
+    list<Sensor *>::iterator it;
+    for (it = listaSensores.begin(); it != listaSensores.end(); it++)
+    {
+        if ((*it)->Get_Id() == id)
+            return *it;
+    }
+    return NULL;
+}
+
 // Adiciona um utilizador, se o utilizador atual tiver permissão.
 bool Fabrica::Add(User *ut)
 {
@@ -133,6 +156,26 @@ bool Fabrica::Add(Sensor *s)
     listaSensores.push_back(s);
     s->Atribuir_Fabrica(this);
     return true;
+}
+
+// Remove um sensor da fabrica e liberta a sua memoria,
+// caso o utilizador atual tenha permissao para remover (apenas Admin).
+bool Fabrica::Remover(Sensor *s)
+{
+    if (s == NULL || utilizadorAtual == NULL || !utilizadorAtual->PodeRemover())
+        return false;
+
+    list<Sensor *>::iterator it;
+    for (it = listaSensores.begin(); it != listaSensores.end(); it++)
+    {
+        if (*it == s)
+        {
+            delete *it;
+            listaSensores.erase(it);
+            return true;
+        }
+    }
+    return false;
 }
 
 // Desliga (STOP) o motor com o ID indicado, se existir.
@@ -251,10 +294,6 @@ bool Fabrica::Load(const string &ficheiro)
         return false;
     }
 
-    // ---------- 1. Definições ----------
-    LimitesTemp limComb, limElet, limInd;
-    float probComb = 0, probElet = 0, probInd = 0;
-
     const XMLNode *def = raiz->Procurar("DEFINICOES");
     if (def != NULL)
     {
@@ -363,14 +402,19 @@ bool Fabrica::Load(const string &ficheiro)
 }
 
 
-// ==============================================================================
-// RELATÓRIOS E MANUTENÇÃO
-// ==============================================================================
+// Escreve o bloco de definicoes de um tipo de motor no formato esperado pelo simulador.
+static void Escrever_Definicao_Motor(ofstream &out, const string &tag, const LimitesTemp &lim, float prob)
+{
+    out << "\t\t<" << tag << ">\n";
+    out << "\t\t\t<VERDE>" << lim.verde.minimo << ", " << lim.verde.maximo << "</VERDE>\n";
+    out << "\t\t\t<AMARELO>" << lim.amarelo.minimo << ", " << lim.amarelo.maximo << "</AMARELO>\n";
+    out << "\t\t\t<VERMELHO>" << lim.vermelho.minimo << ", " << lim.vermelho.maximo << "</VERMELHO>\n";
+    out << "\t\t\t<PROB_AVARIA>" << prob << "</PROB_AVARIA>\n";
+    out << "\t\t</" << tag << ">\n";
+}
 
-// Gera um relatório em formato XML com o estado atual de todos os dispositivos da fábrica.
-// Este método cria um ficheiro XML compatível com o simulador gráfico fornecido,
-// listando todos os motores e sensores, os seus estados atuais e valores.
-// No final, inclui o consumo total de todos os motores no dia.
+// Gera um relatorio em formato XML com o estado atual de todos os dispositivos da fabrica.
+// Inclui o bloco DEFINICOES exigido pelo simulador grafico e o consumo diario de cada motor.
 // fich_xml: O nome ou caminho do ficheiro XML a ser gerado (ex: "Relatorio.xml").
 void Fabrica::Relatorio(string fich_xml) {
     ofstream out(fich_xml.c_str());
@@ -381,10 +425,22 @@ void Fabrica::Relatorio(string fich_xml) {
 
     float consumo_total_dia = 0.0f;
 
-    // Início do documento XML com a tag raiz exigida pelo simulador
+    // Inicio do documento XML com a tag raiz exigida pelo simulador
     out << "<DADOS>\n";
 
-    // 1. Exportação dos dados referentes aos Motores
+    // 1. Definicoes gerais da fabrica (obrigatorias para o simulador grafico)
+    out << "\t<DEFINICOES>\n";
+    out << "\t\t<NOME_EMPRESA>" << Nome << "</NOME_EMPRESA>\n";
+    out << "\t\t<HORA_INICIO>" << Hora_abertura.horas << "</HORA_INICIO>\n";
+    out << "\t\t<HORA_FECHO>" << Hora_encerramento.horas << "</HORA_FECHO>\n";
+    out << "\t\t<VIZINHANCA_AVISO>" << Vizinhanca << "</VIZINHANCA_AVISO>\n";
+    out << "\t\t<DIMENSAO_FABRICA>" << Dimensao.x << "," << Dimensao.y << "</DIMENSAO_FABRICA>\n";
+    Escrever_Definicao_Motor(out, "MELETRICO", limElet, probElet);
+    Escrever_Definicao_Motor(out, "MCOMBUSTAO", limComb, probComb);
+    Escrever_Definicao_Motor(out, "MINDUCAO", limInd, probInd);
+    out << "\t</DEFINICOES>\n";
+
+    // 2. Exportacao dos dados referentes aos Motores
     out << "\t<MOTORES>\n";
     for (list<Motor *>::iterator itM = listaMotores.begin(); itM != listaMotores.end(); itM++) {
         Motor *m = *itM;
@@ -392,22 +448,26 @@ void Fabrica::Relatorio(string fich_xml) {
         out << "\t\t\t<ID>" << m->Get_Id() << "</ID>\n";
         out << "\t\t\t<MARCA>" << m->Get_Marca() << "</MARCA>\n";
 
-        // Tags específicas e obrigatórias para o correto funcionamento do simulador
+        // Tags especificas e obrigatorias para o correto funcionamento do simulador
         out << "\t\t\t<VALOR_TEMP_ATUAL>" << m->Get_Temperatura() << "</VALOR_TEMP_ATUAL>\n";
-        out << "\t\t\t<ESTADO_ATUAL>" << EstadoParaString(m->Get_Estado()) << "</ESTADO_ATUAL>\n";
-        out << "\t\t\t<ESTADO_COR>" << CorParaString(m->Get_Classe_Temp()) << "</ESTADO_COR>\n";
+        out << "\t\t\t<ESTADO_ATUAL>" << m->GetEstadoString() << "</ESTADO_ATUAL>\n";
+        out << "\t\t\t<ESTADO_COR>" << m->GetCorString() << "</ESTADO_COR>\n";
+
+        float consumo_motor_dia = m->Get_Consumo() * m->Get_Horas_Trabalhadas();
         out << "\t\t\t<CONSUMO_HORA>" << m->Get_Consumo() << "</CONSUMO_HORA>\n";
+        out << "\t\t\t<HORAS_TRABALHADAS>" << m->Get_Horas_Trabalhadas() << "</HORAS_TRABALHADAS>\n";
+        out << "\t\t\t<CONSUMO_DIA>" << consumo_motor_dia << "</CONSUMO_DIA>\n";
 
         Posicao p = m->Get_Pos();
         out << "\t\t\t<POSICAO>" << p.x << "," << p.y << "</POSICAO>\n";
         out << "\t\t</" << m->Get_Tipo() << ">\n";
 
-        // Acumula o consumo do motor iterado para o cálculo do total diário
-        consumo_total_dia += m->Get_Consumo();
+        // Acumula o consumo diario do motor (consumo por hora * horas trabalhadas)
+        consumo_total_dia += consumo_motor_dia;
     }
     out << "\t</MOTORES>\n";
 
-    // 2. Exportação dos dados referentes aos Sensores
+    // 3. Exportacao dos dados referentes aos Sensores
     out << "\t<SENSORES>\n";
     for (list<Sensor *>::iterator itS = listaSensores.begin(); itS != listaSensores.end(); itS++) {
         Sensor *s = *itS;
@@ -418,17 +478,18 @@ void Fabrica::Relatorio(string fich_xml) {
 
         Posicao p = s->Get_Pos();
         out << "\t\t\t<POSICAO>" << p.x << "," << p.y << "</POSICAO>\n";
+        out << "\t\t\t<PROB_AVARIA>" << s->Get_Prob() << "</PROB_AVARIA>\n";
 
         // Valor a partir do qual o sensor dispara o aviso
         out << "\t\t\t<VALOR_AVISO>" << s->Get_Aviso() << "</VALOR_AVISO>\n";
 
-        // Valor lido, já formatado (a humidade leva '%', avariado dá "AVARIA")
+        // Valor lido, ja formatado (a humidade leva '%', avariado da "AVARIA")
         out << "\t\t\t<VALOR_ATUAL>" << s->GetValorAtualString() << "</VALOR_ATUAL>\n";
         out << "\t\t</" << tipo << ">\n";
     }
     out << "\t</SENSORES>\n";
 
-    // 3. Resumo do fecho do dia com o consumo total da fábrica
+    // 4. Resumo do fecho do dia com o consumo total da fabrica
     out << "\t<RESUMO>\n";
     out << "\t\t<CONSUMO_TOTAL_DIA>" << consumo_total_dia << "</CONSUMO_TOTAL_DIA>\n";
     out << "\t</RESUMO>\n";
@@ -464,8 +525,8 @@ void Fabrica::Listagem_HTML(string fich_html) {
             << "<td>" << m->Get_Id() << "</td>"
             << "<td>" << m->Get_Marca() << "</td>"
             << "<td>" << m->Get_Temperatura() << "</td>"
-            << "<td>" << EstadoParaString(m->Get_Estado()) << "</td>"
-            << "<td>" << CorParaString(m->Get_Classe_Temp()) << "</td>"
+            << "<td>" << m->GetEstadoString() << "</td>"
+            << "<td>" << m->GetCorString() << "</td>"
             << "</tr>\n";
     }
     out << "</table>\n";
@@ -489,35 +550,118 @@ void Fabrica::Listagem_HTML(string fich_html) {
     cout << "Listagem HTML gerada com sucesso: " << fich_html << endl;
 }
 
-// Manutenção de todos os dispositivos.
-// Cada motor volta a uma temperatura aleatória dentro da sua faixa verde
-// e fica em RUN.
+// Manutencao de todos os dispositivos.
+// Cada motor volta a uma temperatura aleatoria dentro da sua faixa verde
+// e fica em RUN; sensores avariados (-1) sao reparados para 0.
 // Devolve true se interveio em pelo menos um dispositivo.
 bool Fabrica::Manutencao() {
+    if (utilizadorAtual == NULL || !utilizadorAtual->PodeManutencao()) {
+        return false;
+    }
+
     bool houve_manutencao = false;
 
-    // 1. Manutenção dos Motores
+    // 1. Manutencao dos Motores
     for (list<Motor *>::iterator itM = listaMotores.begin(); itM != listaMotores.end(); itM++) {
         Motor *m = *itM;
         Faixa verde = m->Get_Faixa_Verde();
 
-        // Temperatura aleatória dentro de [minimo, maximo] da faixa verde
-        float nova_temp = verde.minimo + (rand() % (verde.maximo - verde.minimo + 1));
+        // Garante amplitude minima de 1 caso os limites nao estejam configurados
+        int amplitude = verde.maximo - verde.minimo + 1;
+        if (amplitude <= 0) {
+            amplitude = 1;
+        }
+
+        // Temperatura aleatoria dentro de [minimo, maximo] da faixa verde
+        float nova_temp = verde.minimo + (rand() % amplitude);
 
         m->Set_Temperatura(nova_temp);
         m->Set_Estado(RUN);
         houve_manutencao = true;
     }
 
-    // 2. Manutenção dos Sensores
+    // 2. Manutencao dos Sensores
     for (list<Sensor *>::iterator itS = listaSensores.begin(); itS != listaSensores.end(); itS++) {
         Sensor *s = *itS;
-        // Um sensor avariado (valor -1) deve ser reparado.
-        // Ainda não é: falta no Sensor um setter para repor o valor.
+        // Repara sensores avariados (valor -1) repondo um valor normal
         if (s->Get_Valor() == -1) {
+            s->Reparar();
             houve_manutencao = true;
         }
     }
 
     return houve_manutencao;
+}
+
+// ==============================================================================
+// ESTATISTICAS E RANKINGS
+// ==============================================================================
+
+// Comparador auxiliar para ordenar marcas por total de avarias (decrescente).
+// Em caso de empate, ordena alfabeticamente pelo nome da marca.
+static bool Comparar_Marcas_Avarias(const pair<string, int> &a, const pair<string, int> &b)
+{
+    if (a.second != b.second)
+    {
+        return a.second > b.second;
+    }
+    return a.first < b.first;
+}
+
+// Comparador auxiliar para ordenar motores por horas trabalhadas (decrescente).
+// Em caso de empate, ordena pelo ID crescente.
+static bool Comparar_Mais_Trabalhadores(const Motor *a, const Motor *b)
+{
+    if (a->Get_Horas_Trabalhadas() != b->Get_Horas_Trabalhadas())
+    {
+        return a->Get_Horas_Trabalhadas() > b->Get_Horas_Trabalhadas();
+    }
+    return a->Get_Id() < b->Get_Id();
+}
+
+// Devolve uma lista dinamica com as marcas de motores e sensores ordenadas
+// da que mais avaria para a mais fiavel.
+// Quem chama e responsavel por fazer delete da lista devolvida.
+list<string> *Fabrica::Ranking_Dos_Fracos()
+{
+    map<string, int> avarias_por_marca;
+
+    // Soma as avarias de todos os motores por marca
+    for (list<Motor *>::iterator itM = listaMotores.begin(); itM != listaMotores.end(); itM++)
+    {
+        avarias_por_marca[(*itM)->Get_Marca()] += (*itM)->Get_Avarias();
+    }
+
+    // Soma as avarias de todos os sensores por marca
+    for (list<Sensor *>::iterator itS = listaSensores.begin(); itS != listaSensores.end(); itS++)
+    {
+        avarias_por_marca[(*itS)->Get_Marca()] += (*itS)->Get_Avarias();
+    }
+
+    // Transfere os pares (marca, total_avarias) para uma lista para ordenar por valor
+    list<pair<string, int> > ordenado;
+    for (map<string, int>::iterator itMap = avarias_por_marca.begin(); itMap != avarias_por_marca.end(); itMap++)
+    {
+        ordenado.push_back(make_pair(itMap->first, itMap->second));
+    }
+    ordenado.sort(Comparar_Marcas_Avarias);
+
+    // Constroi a lista final apenas com os nomes das marcas
+    list<string> *ranking = new list<string>();
+    for (list<pair<string, int> >::iterator itOrd = ordenado.begin(); itOrd != ordenado.end(); itOrd++)
+    {
+        ranking->push_back(itOrd->first);
+    }
+
+    return ranking;
+}
+
+// Devolve uma lista dinamica com os apontadores dos motores ordenados
+// pelo numero de horas trabalhadas (do maior para o menor).
+// Quem chama faz delete apenas da lista devolvida, nunca dos motores.
+list<Motor *> *Fabrica::Ranking_Dos_Mais_Trabalhadores()
+{
+    list<Motor *> *ranking = new list<Motor *>(listaMotores);
+    ranking->sort(Comparar_Mais_Trabalhadores);
+    return ranking;
 }

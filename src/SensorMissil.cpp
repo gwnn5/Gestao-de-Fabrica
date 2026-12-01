@@ -16,15 +16,20 @@ void SensorMissil::Mostrar(ostream &f) const {
     Sensor::Mostrar(f); 
 }
 
-// Em vez de variar o valor, o sensor de mísseis só deteta ou não deteta
+// Em vez de variar o valor, o sensor de misseis so deteta ou nao deteta
 void SensorMissil::Run() {
-    int chance_avaria = rand() % 100;
-    if (chance_avaria < Get_Prob()) {   // Avaria com probabilidade Prob_avaria %
-        this->valor_atual = -1;
+    if (this->valor_atual == -1) {
         return;
     }
-    
-    int chance_missel = rand() % 1000;  // Em média, míssil 1 vez em 1000 leituras
+
+    float chance_avaria = (rand() % 10000) / 100.0f;
+    if (chance_avaria < Get_Prob()) {   // Avaria com probabilidade Prob_avaria %
+        this->valor_atual = -1;
+        this->Avarias++;
+        return;
+    }
+
+    int chance_missel = rand() % 1000;  // Em media, missil 1 vez em 1000 leituras
     if (chance_missel == 0) {
         this->valor_atual = 1;
     } else {

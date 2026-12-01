@@ -18,6 +18,8 @@ class Fabrica
         virtual ~Fabrica();
         // Avisa o gestor sobre um problema no dispositivo com este ID.
         void Avisar_gestor(int _id);
+        // Sensor com este ID, ou NULL se nao existir.
+        Sensor *Procurar_Sensor(int id);
 
         // Motor com este ID, ou NULL se não existir.
         Motor *Procurar_Motor(int id);
@@ -27,6 +29,8 @@ class Fabrica
         bool Add(User *ut);
         bool Add(Motor *m);
         bool Add(Sensor *s);
+        // Remove e liberta da memoria o sensor indicado (apenas se o utilizador tiver permissao).
+        bool Remover(Sensor *s);
         // Escreve o nome, o horário e todos os motores e sensores.
         void Listar(ostream &f = std::cout);
         // Põe em STOP o motor com este ID (não faz nada se não existir).
@@ -35,7 +39,8 @@ class Fabrica
         ESTADO_MOTOR Get_Estado(int id_motor);
         // Lista nova com os motores do tipo pedido; quem chama apaga a lista, não os motores.
         list<Motor *> *Listar_Tipo(string Tipo, ostream &f = std::cout);
-        // Repõe os motores numa temperatura normal. Devolve true se interveio em algum dispositivo.
+        // Repoe os motores na faixa verde e repara sensores avariados.
+        // Devolve true se interveio em algum dispositivo.
         bool Manutencao();
 
         // Setters e getters usados pelo Load
@@ -72,5 +77,12 @@ class Fabrica
         list<User*> listaUsers;      // Utilizadores registados (não são apagados pela fábrica)
         list<Motor*> listaMotores;   // Apagados no destrutor
         list<Sensor*> listaSensores; // Apagados no destrutor
+        // Definicoes globais dos tipos de motor (lidas do XML e gravadas no Relatorio)
+        LimitesTemp limElet;
+        LimitesTemp limComb;
+        LimitesTemp limInd;
+        float probElet;
+        float probComb;
+        float probInd;
 };
 #endif // FABRICA_H
