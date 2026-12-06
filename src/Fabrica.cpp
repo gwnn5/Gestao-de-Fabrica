@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iostream>
 #include <cstdlib>   // rand(), usado na Manutenção
+#include <cctype>    // toupper
 #include <map>
 #include <utility>
 
@@ -58,6 +59,7 @@ string CorParaString(CLASSE_TEMP c) {
 Fabrica::Fabrica(User *ut)
 {
     utilizadorAtual = ut;
+    utilizadorInicial = ut;
     Nome = "Sem nome";
     Hora_abertura.horas = 8;
     Hora_abertura.minutos = 0;
@@ -88,6 +90,13 @@ Fabrica::~Fabrica()
     for (itS = listaSensores.begin(); itS != listaSensores.end(); itS++)
         delete *itS;
     listaSensores.clear();
+
+    // Os utilizadores adicionados com Add também pertencem à fábrica
+    // (o utilizador inicial não está nesta lista)
+    list<User *>::iterator itU;
+    for (itU = listaUsers.begin(); itU != listaUsers.end(); itU++)
+        delete *itU;
+    listaUsers.clear();
 }
 
 // ---------- Setters (usados pelo Load) ----------
@@ -129,29 +138,49 @@ Sensor *Fabrica::Procurar_Sensor(int id)
     return NULL;
 }
 
-// Adiciona um utilizador, se o utilizador atual tiver permissão.
+// true se já existir um motor ou sensor com este ID
+// (motores e sensores partilham a mesma numeração no XML).
+bool Fabrica::Id_Existe(int id)
+{
+    return Procurar_Motor(id) != NULL || Procurar_Sensor(id) != NULL;
+}
+
+// Adiciona um utilizador, respeitando as regras:
+//  - o utilizador atual tem de poder adicionar (Admin ou Normal);
+//  - não pode haver dois utilizadores com o mesmo ID;
+//  - só um Admin pode criar outro Admin (um Normal não pode dar a
+//    alguém mais permissões do que as que ele próprio tem).
+// Se for aceite, a fábrica fica dona do utilizador.
 bool Fabrica::Add(User *ut)
 {
     if (ut == NULL || utilizadorAtual == NULL || !utilizadorAtual->PodeAdicionar())
+        return false;
+    if (Procurar_User(ut->Get_Id()) != NULL)
+        return false;
+    if (ut->Get_Tipo() == "ADMIN" && utilizadorAtual->Get_Tipo() != "ADMIN")
         return false;
     listaUsers.push_back(ut);
     return true;
 }
 
-// Adiciona um motor, se o utilizador atual tiver permissão.
+// Adiciona um motor, se o utilizador atual tiver permissão e o ID for novo.
 bool Fabrica::Add(Motor *m)
 {
     if (m == NULL || utilizadorAtual == NULL || !utilizadorAtual->PodeAdicionar())
+        return false;
+    if (Id_Existe(m->Get_Id()))
         return false;
     listaMotores.push_back(m);
     m->Atribuir_Fabrica(this);
     return true;
 }
 
-// Adiciona um sensor, se o utilizador atual tiver permissão.
+// Adiciona um sensor, se o utilizador atual tiver permissão e o ID for novo.
 bool Fabrica::Add(Sensor *s)
 {
     if (s == NULL || utilizadorAtual == NULL || !utilizadorAtual->PodeAdicionar())
+        return false;
+    if (Id_Existe(s->Get_Id()))
         return false;
     listaSensores.push_back(s);
     s->Atribuir_Fabrica(this);
@@ -170,12 +199,100 @@ bool Fabrica::Remover(Sensor *s)
     {
         if (*it == s)
         {
+            sensorEmAlerta.erase(s->Get_Id());
             delete *it;
             listaSensores.erase(it);
             return true;
         }
     }
     return false;
+}
+
+// Remove um motor da fábrica e liberta a sua memória (apenas Admin).
+bool Fabrica::Remover(Motor *m)
+{
+    if (m == NULL || utilizadorAtual == NULL || !utilizadorAtual->PodeRemover())
+        return false;
+
+    list<Motor *>::iterator it;
+    for (it = listaMotores.begin(); it != listaMotores.end(); it++)
+    {
+        if (*it == m)
+        {
+            ultimaClasse.erase(m->Get_Id());
+            delete *it;
+            listaMotores.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Remove um utilizador e liberta a sua memória (apenas Admin).
+// Não deixa remover quem está a operar nem quem criou a fábrica,
+// para o sistema nunca ficar sem utilizador.
+bool Fabrica::Remover(User *ut)
+{
+    if (ut == NULL || utilizadorAtual == NULL || !utilizadorAtual->PodeRemover())
+        return false;
+    if (ut == utilizadorAtual || ut == utilizadorInicial)
+        return false;
+
+    list<User *>::iterator it;
+    for (it = listaUsers.begin(); it != listaUsers.end(); it++)
+    {
+        if (*it == ut)
+        {
+            delete *it;
+            listaUsers.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Procura um utilizador pelo ID, incluindo o que criou a fábrica.
+User *Fabrica::Procurar_User(int id)
+{
+    if (utilizadorInicial != NULL && utilizadorInicial->Get_Id() == id)
+        return utilizadorInicial;
+
+    list<User *>::iterator it;
+    for (it = listaUsers.begin(); it != listaUsers.end(); it++)
+    {
+        if ((*it)->Get_Id() == id)
+            return *it;
+    }
+    return NULL;
+}
+
+// Muda o utilizador atual. As permissões passam a ser as do novo utilizador.
+bool Fabrica::Trocar_Utilizador(int id)
+{
+    User *ut = Procurar_User(id);
+    if (ut == NULL)
+        return false;
+    utilizadorAtual = ut;
+    return true;
+}
+
+// Escreve todos os utilizadores, marcando o atual com '*'.
+void Fabrica::Listar_Utilizadores(ostream &f)
+{
+    f << "--- Utilizadores ---" << endl;
+    if (utilizadorInicial != NULL)
+    {
+        f << (utilizadorInicial == utilizadorAtual ? " * " : "   ")
+          << "ID: " << utilizadorInicial->Get_Id() << " | " << utilizadorInicial->Get_Nome()
+          << " | " << utilizadorInicial->Get_Tipo() << endl;
+    }
+    list<User *>::iterator it;
+    for (it = listaUsers.begin(); it != listaUsers.end(); it++)
+    {
+        f << (*it == utilizadorAtual ? " * " : "   ")
+          << "ID: " << (*it)->Get_Id() << " | " << (*it)->Get_Nome()
+          << " | " << (*it)->Get_Tipo() << endl;
+    }
 }
 
 // Desliga (STOP) o motor com o ID indicado, se existir.
@@ -212,6 +329,86 @@ void Fabrica::Listar(ostream &f)
     list<Sensor *>::iterator itS;
     for (itS = listaSensores.begin(); itS != listaSensores.end(); itS++)
         (*itS)->Mostrar(f);
+}
+
+// Converte um texto para maiúsculas (para comparar tipos sem ligar a maiúsculas).
+static string Maiusculas(string s)
+{
+    for (size_t i = 0; i < s.size(); i++)
+        s[i] = (char)toupper((unsigned char)s[i]);
+    return s;
+}
+
+// Lista os motores de um tipo e devolve-os numa lista nova.
+// Aceita a etiqueta do XML ("MCOMBUSTAO") ou só o nome ("combustao").
+// Quem chama faz delete da lista devolvida, mas nunca dos motores,
+// que continuam a pertencer à fábrica.
+list<Motor *> *Fabrica::Listar_Tipo(string Tipo, ostream &f)
+{
+    string tipo = Maiusculas(Tipo);
+    if (tipo.empty() || tipo[0] != 'M')
+        tipo = "M" + tipo;
+
+    list<Motor *> *resultado = new list<Motor *>();
+    list<Motor *>::iterator it;
+    for (it = listaMotores.begin(); it != listaMotores.end(); it++)
+    {
+        if ((*it)->Get_Tipo() == tipo)
+            resultado->push_back(*it);
+    }
+
+    f << "--- Motores do tipo " << tipo << " (" << resultado->size() << ") ---" << endl;
+    for (it = resultado->begin(); it != resultado->end(); it++)
+        (*it)->Mostrar(f);
+
+    return resultado;
+}
+
+// Cria um motor do tipo indicado com as faixas de temperatura e a
+// probabilidade de avaria desse tipo. Temp_Aviso é o início do AMARELO
+// e Temp_Paragem o início do VERMELHO (o XML só dá as faixas).
+Motor *Fabrica::Criar_Motor(string tipo, int id, string marca, Posicao p, float consumo)
+{
+    tipo = Maiusculas(tipo);
+    Motor *m = NULL;
+    LimitesTemp lim;
+
+    if (tipo == "MCOMBUSTAO")
+    {
+        lim = limComb;
+        m = new MotorCombustao(id, marca, p, consumo, lim.amarelo.minimo, lim.vermelho.minimo, probComb);
+    }
+    else if (tipo == "MELETRICO")
+    {
+        lim = limElet;
+        m = new MotorEletrico(id, marca, p, consumo, lim.amarelo.minimo, lim.vermelho.minimo, probElet);
+    }
+    else if (tipo == "MINDUCAO")
+    {
+        lim = limInd;
+        m = new MotorInducao(id, marca, p, consumo, lim.amarelo.minimo, lim.vermelho.minimo, probInd);
+    }
+    else
+    {
+        return NULL;
+    }
+
+    m->Set_Limites(lim);
+    return m;
+}
+
+// Cria um sensor do tipo indicado (etiqueta do XML, ex.: "SHUMIDADE").
+Sensor *Fabrica::Criar_Sensor(string tipo, int id, string marca, Posicao p,
+                              float prob, float valor_aviso, float valor_atual)
+{
+    tipo = Maiusculas(tipo);
+    if (tipo == "SHUMIDADE")    return new SensorHumidade(id, marca, p, prob, valor_aviso, valor_atual);
+    if (tipo == "SLUZ")         return new SensorLuz(id, marca, p, prob, valor_aviso, valor_atual);
+    if (tipo == "SFUMO")        return new SensorFumo(id, marca, p, prob, valor_aviso, valor_atual);
+    if (tipo == "SMISSIL")      return new SensorMissil(id, marca, p, prob, valor_aviso, valor_atual);
+    if (tipo == "STEMPERATURA") return new SensorTemperatura(id, marca, p, prob, valor_aviso, valor_atual);
+    if (tipo == "SFOGO")        return new SensorFogo(id, marca, p, prob, valor_aviso, valor_atual);
+    return NULL;
 }
 
 // ==============================================================================
@@ -497,7 +694,6 @@ void Fabrica::Relatorio(string fich_xml) {
     out << "</DADOS>\n";
 
     out.close();
-    cout << "Relatorio XML guardado com sucesso: " << fich_xml << endl;
 }
 
 // Gera uma página HTML simples para ver o estado da fábrica no browser.
@@ -664,4 +860,241 @@ list<Motor *> *Fabrica::Ranking_Dos_Mais_Trabalhadores()
     list<Motor *> *ranking = new list<Motor *>(listaMotores);
     ranking->sort(Comparar_Mais_Trabalhadores);
     return ranking;
+}
+
+// ==============================================================================
+// AVISOS AO GESTOR E SIMULACAO
+// ==============================================================================
+
+// Informa o gestor sobre o dispositivo com este ID, explicando o problema
+// a partir do estado atual (motor quente, parado, avariado, sensor em alerta...).
+void Fabrica::Avisar_gestor(int _id)
+{
+    Motor *m = Procurar_Motor(_id);
+    if (m != NULL)
+    {
+        cout << "  [AVISO AO GESTOR] Motor " << _id << " (" << m->Get_Marca()
+             << ", " << m->Get_Tipo() << "): ";
+        if (m->Get_Estado() == AVARIADO)
+            cout << "AVARIOU, precisa de manutencao";
+        else if (m->Get_Classe_Temp() == VERMELHO)
+            cout << "temperatura " << m->Get_Temperatura() << " (VERMELHO), motor parado para se proteger";
+        else if (m->Get_Classe_Temp() == AMARELO)
+            cout << "a aquecer, temperatura " << m->Get_Temperatura() << " (AMARELO)";
+        else
+            cout << "temperatura " << m->Get_Temperatura() << " (" << m->GetCorString() << ")";
+        cout << endl;
+        return;
+    }
+
+    Sensor *s = Procurar_Sensor(_id);
+    if (s != NULL)
+    {
+        cout << "  [AVISO AO GESTOR] Sensor " << _id << " (" << s->Get_Marca()
+             << ", " << s->Get_Tipo() << "): ";
+        if (s->Get_Valor() == -1)
+            cout << "AVARIOU, precisa de manutencao";
+        else if (s->Em_Alerta())
+            cout << "EM ALERTA, valor " << s->GetValorAtualString() << " (aviso: " << s->Get_Aviso() << ")";
+        else
+            cout << "valor " << s->GetValorAtualString();
+        cout << endl;
+        return;
+    }
+
+    cout << "  [AVISO AO GESTOR] Dispositivo " << _id << " nao encontrado." << endl;
+}
+
+// A fábrica está aberta entre a hora de abertura (incluída) e a de fecho
+// (excluída). Também funciona com horários que passam a meia-noite.
+bool Fabrica::Esta_Aberta(int hora) const
+{
+    int abre = Hora_abertura.horas;
+    int fecha = Hora_encerramento.horas;
+    if (abre <= fecha)
+        return hora >= abre && hora < fecha;
+    return hora >= abre || hora < fecha;
+}
+
+void Fabrica::Arrancar_Motores()
+{
+    list<Motor *>::iterator it;
+    for (it = listaMotores.begin(); it != listaMotores.end(); it++)
+    {
+        if ((*it)->Get_Estado() == STOP)
+            (*it)->Start();   // Start não mexe nos avariados
+    }
+}
+
+int Fabrica::Parar_Motores()
+{
+    int parados = 0;
+    list<Motor *>::iterator it;
+    for (it = listaMotores.begin(); it != listaMotores.end(); it++)
+    {
+        ESTADO_MOTOR e = (*it)->Get_Estado();
+        if (e == RUN || e == START)
+        {
+            (*it)->Stop();
+            parados++;
+        }
+    }
+    return parados;
+}
+
+int Fabrica::Contar_Motores(ESTADO_MOTOR estado) const
+{
+    int n = 0;
+    list<Motor *>::const_iterator it;
+    for (it = listaMotores.begin(); it != listaMotores.end(); it++)
+    {
+        if ((*it)->Get_Estado() == estado)
+            n++;
+    }
+    return n;
+}
+
+float Fabrica::Consumo_Atual() const
+{
+    float total = 0.0f;
+    list<Motor *>::const_iterator it;
+    for (it = listaMotores.begin(); it != listaMotores.end(); it++)
+    {
+        if ((*it)->Get_Estado() == RUN)
+            total += (*it)->Get_Consumo();
+    }
+    return total;
+}
+
+// Um motor parado ou avariado arrefece 10 graus por hora até à
+// temperatura ambiente (20 graus). Assim, um motor que parou no
+// VERMELHO volta a uma temperatura segura antes do dia seguinte.
+void Fabrica::Arrefecer_Motor(Motor *m)
+{
+    ESTADO_MOTOR e = m->Get_Estado();
+    if (e != STOP && e != AVARIADO)
+        return;
+
+    float temp = m->Get_Temperatura() - 10.0f;
+    if (temp < 20.0f)
+        temp = 20.0f;
+    m->Set_Temperatura(temp);
+}
+
+// Reage ao estado de um motor depois de uma hora de trabalho:
+//  - se acabou de avariar, avisa o gestor;
+//  - VERMELHO: pára o motor para o proteger e avisa o gestor;
+//  - AMARELO: avisa o gestor (só quando entra no amarelo, não a cada hora).
+void Fabrica::Verificar_Motor(Motor *m, ESTADO_MOTOR estado_antes, int &avisos)
+{
+    int id = m->Get_Id();
+    CLASSE_TEMP classe = m->Get_Classe_Temp();
+
+    map<int, CLASSE_TEMP>::iterator it = ultimaClasse.find(id);
+    bool mudou_classe = (it == ultimaClasse.end() || it->second != classe);
+    ultimaClasse[id] = classe;
+
+    if (m->Get_Estado() == AVARIADO)
+    {
+        if (estado_antes != AVARIADO)
+        {
+            Avisar_gestor(id);
+            avisos++;
+        }
+        return;
+    }
+
+    bool a_trabalhar = (m->Get_Estado() == RUN || m->Get_Estado() == START);
+    if (classe == VERMELHO && a_trabalhar)
+    {
+        m->Stop();            // Primeiro protege o motor...
+        Avisar_gestor(id);    // ...depois avisa (a mensagem já diz que parou)
+        avisos++;
+    }
+    else if (classe == AMARELO && a_trabalhar && mudou_classe)
+    {
+        Avisar_gestor(id);
+        avisos++;
+    }
+}
+
+// Reage à leitura de um sensor: avisa se avariou ou se entrou em alerta.
+// Enquanto o alerta se mantiver não volta a avisar.
+void Fabrica::Verificar_Sensor(Sensor *s, float valor_antes, int &avisos)
+{
+    int id = s->Get_Id();
+
+    if (s->Get_Valor() == -1)
+    {
+        if (valor_antes != -1)
+        {
+            Avisar_gestor(id);
+            avisos++;
+        }
+        sensorEmAlerta[id] = false;
+        return;
+    }
+
+    bool alerta = s->Em_Alerta();
+    bool estava = sensorEmAlerta[id];   // false se ainda não existir
+    sensorEmAlerta[id] = alerta;
+
+    if (alerta && !estava)
+    {
+        Tratar_Alerta_Sensor(s);
+        avisos++;
+    }
+}
+
+// Um sensor entrou em alerta: o gestor é sempre informado.
+// É também aqui que cada tipo de sensor desencadeia a sua reação
+// (Aviso_Humidade, Aviso_Fumo, Aviso_Luz, Aviso_Missel).
+void Fabrica::Tratar_Alerta_Sensor(Sensor *s)
+{
+    Avisar_gestor(s->Get_Id());
+}
+
+// Simula uma hora: à hora de abertura arranca os motores e, com a
+// fábrica fechada, mantém-nos parados. Enquanto está aberta os motores trabalham (Run); os
+// sensores trabalham sempre, mesmo com a fábrica fechada.
+int Fabrica::Executar_Hora(int hora)
+{
+    int avisos = 0;
+
+    if (hora == Hora_abertura.horas)
+    {
+        Arrancar_Motores();
+        cout << "  >> A fabrica abriu: motores em arranque." << endl;
+    }
+    // Fora do horário nenhum motor trabalha, mesmo que tenha sido posto
+    // em RUN de noite (por exemplo, por uma manutenção)
+    bool aberta = Esta_Aberta(hora);
+    if (!aberta)
+    {
+        int n = Parar_Motores();
+        if (hora == Hora_encerramento.horas)
+            cout << "  >> A fabrica fechou: " << n << " motor(es) desligado(s)." << endl;
+    }
+
+    list<Motor *>::iterator itM;
+    for (itM = listaMotores.begin(); itM != listaMotores.end(); itM++)
+    {
+        Motor *m = *itM;
+        ESTADO_MOTOR antes = m->Get_Estado();
+        if (aberta)
+            m->Run();
+        Arrefecer_Motor(m);
+        Verificar_Motor(m, antes, avisos);
+    }
+
+    list<Sensor *>::iterator itS;
+    for (itS = listaSensores.begin(); itS != listaSensores.end(); itS++)
+    {
+        Sensor *s = *itS;
+        float antes = s->Get_Valor();
+        s->Run();
+        Verificar_Sensor(s, antes, avisos);
+    }
+
+    return avisos;
 }

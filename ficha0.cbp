@@ -47,6 +47,7 @@
 		<Unit filename="include/SensorLuz.h" />
 		<Unit filename="include/SensorMissil.h" />
 		<Unit filename="include/SensorTemperatura.h" />
+		<Unit filename="include/Simulador.h" />
 		<Unit filename="include/XML.h" />
 		<Unit filename="include/user.h" />
 		<Unit filename="include/uteis.h" />
@@ -64,6 +65,7 @@
 		<Unit filename="src/SensorLuz.cpp" />
 		<Unit filename="src/SensorMissil.cpp" />
 		<Unit filename="src/SensorTemperatura.cpp" />
+		<Unit filename="src/Simulador.cpp" />
 		<Unit filename="src/XML.cpp" />
 		<Extensions />
 	</Project>

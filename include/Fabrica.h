@@ -5,12 +5,14 @@
 #include "Sensor.h"
 #include "User.h"
 #include <list>
+#include <map>
 #include <string>
 
 // Gere a fábrica e todos os seus dispositivos.
-// É dona dos motores e dos sensores: recebe-os com Add e apaga-os no
-// destrutor. Antes de alterar a fábrica verifica as permissões do
-// utilizador atual. Os utilizadores só são guardados, não apagados.
+// É dona dos motores, dos sensores e dos utilizadores que recebe com Add:
+// apaga-os no Remover ou no destrutor. O utilizador passado ao construtor
+// pertence a quem criou a fábrica e nunca é apagado por ela.
+// Antes de alterar a fábrica verifica as permissões do utilizador atual.
 class Fabrica
 {
     public:
@@ -26,11 +28,32 @@ class Fabrica
         // Carrega a configuração, os motores e os sensores de um ficheiro XML.
         bool Load(const string &ficheiro);
         // Os Add só aceitam se o utilizador atual tiver permissão para adicionar
+        // e se o ID ainda não existir. Se devolverem false, quem chamou
+        // continua dono do objeto e deve apagá-lo.
+        // Regra extra nos utilizadores: só um Admin pode criar outro Admin.
         bool Add(User *ut);
         bool Add(Motor *m);
         bool Add(Sensor *s);
-        // Remove e liberta da memoria o sensor indicado (apenas se o utilizador tiver permissao).
+        // Os Remover tiram o objeto da fábrica e libertam a memória
+        // (apenas se o utilizador atual tiver permissão para remover).
         bool Remover(Sensor *s);
+        bool Remover(Motor *m);
+        // Não permite remover o utilizador atual nem o que criou a fábrica.
+        bool Remover(User *ut);
+        // Utilizador com este ID (incluindo o que criou a fábrica), ou NULL.
+        User *Procurar_User(int id);
+        // Passa a operar com o utilizador indicado. Devolve false se não existir.
+        bool Trocar_Utilizador(int id);
+        User *Get_Utilizador_Atual() const { return utilizadorAtual; }
+        void Listar_Utilizadores(ostream &f = std::cout);
+
+        // Criam um motor ou sensor do tipo indicado (etiqueta do XML, ex.:
+        // "MCOMBUSTAO", "SHUMIDADE"), com as faixas e a probabilidade de
+        // avaria desse tipo. Não o adicionam: quem chama faz Add, ou delete
+        // se o Add falhar. Devolvem NULL se o tipo não existir.
+        Motor *Criar_Motor(string tipo, int id, string marca, Posicao p, float consumo);
+        Sensor *Criar_Sensor(string tipo, int id, string marca, Posicao p,
+                             float prob, float valor_aviso, float valor_atual);
         // Escreve o nome, o horário e todos os motores e sensores.
         void Listar(ostream &f = std::cout);
         // Põe em STOP o motor com este ID (não faz nada se não existir).
@@ -59,6 +82,23 @@ class Fabrica
         // Grava uma página HTML com o estado atual da fábrica.
         void Listagem_HTML(string fich_html);
 
+        // ---------- Simulação ----------
+        // Simula uma hora de funcionamento: abre ou fecha a fábrica, faz
+        // Run de motores e sensores e reage às classes de temperatura e
+        // aos alertas. Devolve o número de avisos enviados ao gestor.
+        int Executar_Hora(int hora);
+        bool Esta_Aberta(int hora) const;
+        int Get_Hora_Abertura() const { return Hora_abertura.horas; }
+        int Get_Hora_Fecho() const { return Hora_encerramento.horas; }
+        // Põe em START todos os motores parados (os avariados ficam como estão).
+        void Arrancar_Motores();
+        // Põe em STOP todos os motores. Devolve quantos estavam a trabalhar.
+        int Parar_Motores();
+        // Número de motores num dado estado (para o resumo da simulação).
+        int Contar_Motores(ESTADO_MOTOR estado) const;
+        // Soma do consumo por hora dos motores que estão em RUN.
+        float Consumo_Atual() const;
+
         // Reações aos avisos dos sensores
         int Aviso_Humidade(list<Motor *> &lm);
         int Aviso_Fumo(list<Motor *> &lm, string fich_video);
@@ -74,9 +114,22 @@ class Fabrica
         Posicao Dimensao;            // Dimensão da fábrica (x, y)
 
         User* utilizadorAtual;       // Quem está a operar o sistema
-        list<User*> listaUsers;      // Utilizadores registados (não são apagados pela fábrica)
+        list<User*> listaUsers;      // Utilizadores adicionados com Add (apagados no destrutor)
         list<Motor*> listaMotores;   // Apagados no destrutor
         list<Sensor*> listaSensores; // Apagados no destrutor
+        User* utilizadorInicial;     // Quem criou a fábrica (não é apagado por ela)
+
+        // Última classe de temperatura de cada motor e se cada sensor já
+        // estava em alerta: assim o gestor é avisado só quando algo muda,
+        // e não a cada hora.
+        map<int, CLASSE_TEMP> ultimaClasse;
+        map<int, bool> sensorEmAlerta;
+
+        bool Id_Existe(int id);
+        void Verificar_Motor(Motor *m, ESTADO_MOTOR estado_antes, int &avisos);
+        void Verificar_Sensor(Sensor *s, float valor_antes, int &avisos);
+        void Tratar_Alerta_Sensor(Sensor *s);
+        void Arrefecer_Motor(Motor *m);
         // Definicoes globais dos tipos de motor (lidas do XML e gravadas no Relatorio)
         LimitesTemp limElet;
         LimitesTemp limComb;

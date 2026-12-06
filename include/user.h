@@ -13,6 +13,11 @@ class User {
     public:
         User(int id, string nome) : Id(id), Nome(nome) {}
         virtual ~User() {}
+
+        int Get_Id() const { return Id; }
+        string Get_Nome() const { return Nome; }
+        // Tipo de utilizador em texto: "ADMIN", "NORMAL" ou "VISITANTE"
+        virtual string Get_Tipo() const = 0;
         
         // Permissões: virtuais puras, cada tipo de utilizador define as suas
         virtual bool PodeAdicionar() const = 0;
@@ -26,6 +31,7 @@ class User {
 class Admin : public User {
     public:
         Admin(int id, string nome) : User(id, nome) {}
+        string Get_Tipo() const override { return "ADMIN"; }
         bool PodeAdicionar() const override { return true; }
         bool PodeRemover() const override { return true; }
         bool PodeListar() const override { return true; }
@@ -37,6 +43,7 @@ class Admin : public User {
 class Normal : public User {
     public:
         Normal(int id, string nome) : User(id, nome) {}
+        string Get_Tipo() const override { return "NORMAL"; }
         bool PodeAdicionar() const override { return true; }
         bool PodeRemover() const override { return false; }
         bool PodeListar() const override { return true; }
@@ -48,6 +55,7 @@ class Normal : public User {
 class Visitante : public User {
     public:
         Visitante(int id, string nome) : User(id, nome) {}
+        string Get_Tipo() const override { return "VISITANTE"; }
         bool PodeAdicionar() const override { return false; }
         bool PodeRemover() const override { return false; }
         bool PodeListar() const override { return true; }
