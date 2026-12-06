@@ -4,7 +4,7 @@
 #include <fstream>
 #include <string>
 #include "Fabrica.h"
-#include "User.h"
+#include "user.h"
 #include "Simulador.h"
 
 using namespace std;
