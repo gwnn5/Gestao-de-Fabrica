@@ -1,6 +1,8 @@
 #include <iostream>
 #include <cstdlib>
 #include <ctime>
+#include <fstream>
+#include <string>
 #include "Fabrica.h"
 #include "User.h"
 #include "Simulador.h"
@@ -17,7 +19,21 @@ int main()
     Admin *admin = new Admin(1, "Gestor");
     Fabrica *fab = new Fabrica(admin);
 
-    if (!fab->Load("ExemploParaSimuladorXML.xml"))
+    // Se a fabrica foi desligada por um missil, o estado ficou em Estado.txt
+    // (no mesmo formato XML): pergunta se e para continuar a partir dele
+    string ficheiro = "ExemploParaSimuladorXML.xml";
+    ifstream estado("Estado.txt");
+    if (estado)
+    {
+        estado.close();
+        cout << "Existe um estado guardado (Estado.txt). Retomar a partir dele? (s/n): ";
+        string resposta;
+        getline(cin, resposta);
+        if (resposta == "s" || resposta == "S")
+            ficheiro = "Estado.txt";
+    }
+
+    if (!fab->Load(ficheiro))
     {
         cout << "Nao foi possivel carregar a fabrica." << endl;
         delete fab;

@@ -4,3 +4,9 @@ bin/
 *.o
 *.exe
 *.depend
+
+# Ficheiros gerados pelo programa ao correr
+Simulador.xml
+Relatorio.xml
+Fabrica.html
+Estado.txt

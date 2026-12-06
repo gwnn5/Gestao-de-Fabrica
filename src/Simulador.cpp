@@ -133,8 +133,16 @@ void Simulador::Executar()
     {
         Executar_Hora_Atual();
 
-        if (Esperar_Tecla_M())
+        if (!fab->Esta_Desligada() && Esperar_Tecla_M())
             Menu();
+
+        // Um alerta de míssil desliga a fábrica por completo: acaba a simulação
+        if (fab->Esta_Desligada())
+        {
+            cout << endl << "*** A fabrica foi desligada por um alerta de missil. ***" << endl
+                 << "O estado ficou guardado em Estado.txt; ao reabrir o programa pode retoma-lo." << endl;
+            terminar = true;
+        }
 
         Avancar_Relogio();
     }
@@ -149,7 +157,7 @@ void Simulador::Executar_Hora_Atual()
          << setfill(' ') << " | " << (fab->Esta_Aberta(hora) ? "ABERTA " : "FECHADA")
          << " ===  (M = menu)" << endl;
 
-    int avisos = fab->Executar_Hora(hora);
+    int avisos = fab->Executar_Hora(hora, dia);
 
     cout << "  Motores: " << fab->Contar_Motores(RUN) << " RUN, "
          << fab->Contar_Motores(START) << " START, "
@@ -233,6 +241,8 @@ void Simulador::Menu()
     cout << " 13 - Listagem HTML" << endl;
     cout << " 14 - Ver utilizadores / trocar de utilizador" << endl;
     cout << " 15 - Velocidade da simulacao" << endl;
+    cout << " 16 - Historico de avisos ao gestor" << endl;
+    cout << " 17 - Testar um aviso (mudar o valor de um sensor)" << endl;
     cout << "  0 - Continuar a simulacao" << endl;
     cout << " 99 - Sair do programa" << endl;
 
@@ -245,7 +255,8 @@ void Simulador::Menu()
 
     if (!terminar)
     {
-        cout << "A retomar a simulacao..." << endl;
+        if (!fab->Esta_Desligada())
+            cout << "A retomar a simulacao..." << endl;
         Modo_Tecla_Imediata(true);
     }
 }
@@ -276,6 +287,11 @@ void Simulador::Executar_Opcao(int opcao)
         case 13: Op_HTML(); break;
         case 14: Op_Utilizadores(); break;
         case 15: Op_Velocidade(); break;
+        case 16:
+            if (Tem_Permissao(ut->PodeListar(), "ver o historico"))
+                fab->Listar_Avisos();
+            break;
+        case 17: Op_Testar_Aviso(); break;
         case 99:
             terminar = true;
             break;
@@ -601,6 +617,24 @@ void Simulador::Op_Utilizadores()
     {
         cout << "Nao existe nenhum utilizador com o ID " << id << "." << endl;
     }
+}
+
+// Muda a leitura de um sensor para ver a reação da fábrica sem esperar
+// que o acaso a provoque (ex.: humidade 90, fumo 1, luz 10, missil 1).
+void Simulador::Op_Testar_Aviso()
+{
+    if (!Tem_Permissao(fab->Get_Utilizador_Atual()->PodeRun(), "mexer nos sensores"))
+        return;
+
+    cout << "Exemplos: humidade 90 | fumo 1 | fogo 1 | luz 10 | missil 1 (desliga a fabrica!)" << endl;
+    int id = Ler_Inteiro("ID do sensor: ");
+    if (fab->Procurar_Sensor(id) == NULL)
+    {
+        cout << "Nao existe nenhum sensor com o ID " << id << "." << endl;
+        return;
+    }
+    float valor = Ler_Real("Novo valor: ");
+    fab->Forcar_Valor_Sensor(id, valor);
 }
 
 void Simulador::Op_Velocidade()

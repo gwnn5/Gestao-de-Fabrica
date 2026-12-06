@@ -86,7 +86,8 @@ class Fabrica
         // Simula uma hora de funcionamento: abre ou fecha a fábrica, faz
         // Run de motores e sensores e reage às classes de temperatura e
         // aos alertas. Devolve o número de avisos enviados ao gestor.
-        int Executar_Hora(int hora);
+        // O dia só serve para o histórico de avisos.
+        int Executar_Hora(int hora, int dia = 1);
         bool Esta_Aberta(int hora) const;
         int Get_Hora_Abertura() const { return Hora_abertura.horas; }
         int Get_Hora_Fecho() const { return Hora_encerramento.horas; }
@@ -99,11 +100,27 @@ class Fabrica
         // Soma do consumo por hora dos motores que estão em RUN.
         float Consumo_Atual() const;
 
-        // Reações aos avisos dos sensores
+        // ---------- Reações aos avisos dos sensores ----------
+        // Humidade: desliga os motores a trabalhar dentro da vizinhança de cada
+        // sensor de humidade em alerta. Acrescenta-os a 'lm' e devolve quantos foram.
         int Aviso_Humidade(list<Motor *> &lm);
+        // Fumo: desliga todos os motores (acrescentados a 'lm') e mostra o vídeo
+        // com as saídas da fábrica. Devolve quantos motores foram desligados.
         int Aviso_Fumo(list<Motor *> &lm, string fich_video);
+        // Luz: mostra o vídeo de bom regresso a casa. Devolve quantos sensores
+        // de luz estão em alerta.
         int Aviso_Luz(string fich_video);
+        // Míssil: mostra o vídeo dos abrigos, desliga a fábrica por completo e
+        // guarda o estado atual em 'festado' (em XML, para poder ser lido pelo Load).
         void Aviso_Missel(string fvideo, string festado = "Estado.txt");
+        // true depois de um alerta de míssil: a fábrica não volta a trabalhar.
+        bool Esta_Desligada() const { return desligada; }
+
+        // Histórico de todos os avisos enviados ao gestor.
+        void Listar_Avisos(ostream &f = std::cout);
+        // Muda a leitura de um sensor e reage logo se ele entrar em alerta
+        // (serve para testar os avisos no menu). Devolve false se não existir.
+        bool Forcar_Valor_Sensor(int id, float valor);
 
     private:
         string Nome;
@@ -125,7 +142,21 @@ class Fabrica
         map<int, CLASSE_TEMP> ultimaClasse;
         map<int, bool> sensorEmAlerta;
 
+        // Histórico de avisos, com o dia e a hora de cada um
+        list<string> historicoAvisos;
+        int diaAtual;
+        int horaAtual;               // -1 antes de a simulação começar
+        bool desligada;              // Fica true depois de um alerta de míssil
+
+        // Vídeos mostrados pelos avisos (na pasta "videos" do projeto)
+        string videoSaidas;
+        string videoBoaNoite;
+        string videoAbrigos;
+
         bool Id_Existe(int id);
+        // Escreve o aviso no ecrã e guarda-o no histórico
+        void Registar_Aviso(const string &mensagem);
+        void Abrir_Video(const string &fich);
         void Verificar_Motor(Motor *m, ESTADO_MOTOR estado_antes, int &avisos);
         void Verificar_Sensor(Sensor *s, float valor_antes, int &avisos);
         void Tratar_Alerta_Sensor(Sensor *s);

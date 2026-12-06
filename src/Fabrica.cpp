@@ -11,11 +11,14 @@
 #include "SensorMissil.h"
 #include "SensorTemperatura.h"
 #include "SensorFogo.h"
-#include "XML.h"
+#include "pugixml.hpp"   // Biblioteca para ler XML (pugixml.org, licença MIT)
 #include <fstream>
 #include <iostream>
 #include <cstdlib>   // rand(), usado na Manutenção
 #include <cctype>    // toupper
+#include <cmath>     // sqrt, para a distância no aviso de humidade
+#include <sstream>
+#include <iomanip>
 #include <map>
 #include <utility>
 
@@ -76,6 +79,13 @@ Fabrica::Fabrica(User *ut)
     probElet = 0.01f;
     probComb = 0.1f;
     probInd  = 1.0f;
+
+    diaAtual = 1;
+    horaAtual = -1;
+    desligada = false;
+    videoSaidas = "videos/saidas.mp4";
+    videoBoaNoite = "videos/boa_noite.mp4";
+    videoAbrigos = "videos/abrigos.mp4";
 }
 
 // Liberta a memória de todos os motores e sensores da fábrica.
@@ -412,58 +422,171 @@ Sensor *Fabrica::Criar_Sensor(string tipo, int id, string marca, Posicao p,
 }
 
 // ==============================================================================
-// LOAD DO XML
+// LOAD DO XML (biblioteca pugixml)
+// A pugixml lê qualquer XML válido (espaços, comentários, atributos,
+// ordem das tags), por isso o Load já não depende de o ficheiro estar
+// escrito exatamente como o exemplo. Aqui só se convertem os textos.
 // ==============================================================================
 
-// Lê um par "x,y" de uma tag filha e devolve-o como Posicao.
-// no: Nó pai (ex.: um motor).
-// tag: Nome da tag (ex.: "POSICAO").
-// Devolve a posição lida, ou (0,0) se a tag não existir ou estiver mal escrita.
-static Posicao Ler_Posicao(const XMLNode *no, const string &tag)
+// Tira espaços, tabs e mudanças de linha do início e do fim.
+static string Aparar(const string &s)
+{
+    size_t ini = s.find_first_not_of(" \t\r\n");
+    if (ini == string::npos)
+        return "";
+    size_t fim = s.find_last_not_of(" \t\r\n");
+    return s.substr(ini, fim - ini + 1);
+}
+
+// Texto -> inteiro. Aceita um '%' no fim ("85%" -> 85).
+// Devolve false se o texto não for um número inteiro.
+static bool Texto_Para_Int(string s, int &valor)
+{
+    s = Aparar(s);
+    if (!s.empty() && s[s.size() - 1] == '%')
+        s.erase(s.size() - 1);
+    if (s.empty())
+        return false;
+    char *fim;
+    long v = strtol(s.c_str(), &fim, 10);
+    if (*fim != '\0')
+        return false;
+    valor = (int)v;
+    return true;
+}
+
+// Texto -> decimal. Aceita vírgula decimal ("0,5") e '%' no fim.
+static bool Texto_Para_Float(string s, float &valor)
+{
+    s = Aparar(s);
+    if (!s.empty() && s[s.size() - 1] == '%')
+        s.erase(s.size() - 1);
+    for (size_t i = 0; i < s.size(); i++)
+        if (s[i] == ',')
+            s[i] = '.';
+    if (s.empty())
+        return false;
+    char *fim;
+    double v = strtod(s.c_str(), &fim);
+    if (*fim != '\0')
+        return false;
+    valor = (float)v;
+    return true;
+}
+
+// Texto "a,b" -> dois inteiros ("0, 80" -> 0 e 80; "100,120" -> 100 e 120).
+static bool Texto_Para_Par(const string &s, int &a, int &b)
+{
+    size_t virgula = s.find(',');
+    if (virgula == string::npos)
+        return false;
+    int x, y;
+    if (!Texto_Para_Int(s.substr(0, virgula), x) || !Texto_Para_Int(s.substr(virgula + 1), y))
+        return false;
+    a = x;
+    b = y;
+    return true;
+}
+
+// As funções Ler_* procuram a tag dentro de 'no'. Se ela faltar ou o valor
+// estiver mal escrito, devolvem o valor por omissão e, quando 'avisar' é
+// true, dizem onde está o problema ('onde', ex.: "MCOMBUSTAO 100").
+
+static string Ler_Texto(pugi::xml_node no, const char *tag, const string &omissao,
+                        const string &onde, bool avisar = true)
+{
+    pugi::xml_node t = no.child(tag);
+    if (!t)
+    {
+        if (avisar)
+            cout << "  Load: falta <" << tag << "> em " << onde << endl;
+        return omissao;
+    }
+    return Aparar(t.child_value());
+}
+
+static int Ler_Int(pugi::xml_node no, const char *tag, int omissao,
+                   const string &onde, bool avisar = true)
+{
+    pugi::xml_node t = no.child(tag);
+    int v;
+    if (t && Texto_Para_Int(t.child_value(), v))
+        return v;
+    if (avisar)
+    {
+        if (!t)
+            cout << "  Load: falta <" << tag << "> em " << onde << endl;
+        else
+            cout << "  Load: valor invalido em <" << tag << "> de " << onde
+                 << ": '" << t.child_value() << "'" << endl;
+    }
+    return omissao;
+}
+
+static float Ler_Float(pugi::xml_node no, const char *tag, float omissao,
+                       const string &onde, bool avisar = true)
+{
+    pugi::xml_node t = no.child(tag);
+    float v;
+    if (t && Texto_Para_Float(t.child_value(), v))
+        return v;
+    if (avisar)
+    {
+        if (!t)
+            cout << "  Load: falta <" << tag << "> em " << onde << endl;
+        else
+            cout << "  Load: valor invalido em <" << tag << "> de " << onde
+                 << ": '" << t.child_value() << "'" << endl;
+    }
+    return omissao;
+}
+
+static Posicao Ler_Posicao(pugi::xml_node no, const char *tag, const string &onde)
 {
     Posicao p;
     p.x = 0;
     p.y = 0;
-    XmlParaPar(no->Texto_De(tag), p.x, p.y);
+    pugi::xml_node t = no.child(tag);
+    if (!t)
+        cout << "  Load: falta <" << tag << "> em " << onde << endl;
+    else if (!Texto_Para_Par(t.child_value(), p.x, p.y))
+        cout << "  Load: valor invalido em <" << tag << "> de " << onde
+             << ": '" << t.child_value() << "' (esperado \"x,y\")" << endl;
     return p;
 }
 
-// Lê um número inteiro de uma tag filha (aceita "85%").
-// Devolve o valor lido, ou 'omissao' se não existir ou for inválido.
-static int Ler_Int(const XMLNode *no, const string &tag, int omissao = 0)
+// Lê as faixas VERDE, AMARELO e VERMELHO e a probabilidade de avaria de
+// um tipo de motor. Se o tipo não estiver definido, ficam os valores por omissão.
+static void Ler_Definicao_Motor(pugi::xml_node def, const char *tipo, LimitesTemp &lim, float &prob)
 {
-    int v;
-    if (XmlParaInt(no->Texto_De(tag), v))
-        return v;
-    return omissao;
+    pugi::xml_node t = def.child(tipo);
+    if (!t)
+    {
+        cout << "  Load: falta a definicao de <" << tipo << ">; ficam as faixas por omissao" << endl;
+        return;
+    }
+    string onde = string("DEFINICOES/") + tipo;
+    const char *faixas[] = { "VERDE", "AMARELO", "VERMELHO" };
+    Faixa *destino[] = { &lim.verde, &lim.amarelo, &lim.vermelho };
+    for (int i = 0; i < 3; i++)
+    {
+        string texto = Ler_Texto(t, faixas[i], "", onde);
+        if (!texto.empty() && !Texto_Para_Par(texto, destino[i]->minimo, destino[i]->maximo))
+            cout << "  Load: faixa invalida em <" << faixas[i] << "> de " << onde
+                 << ": '" << texto << "'" << endl;
+    }
+    prob = Ler_Float(t, "PROB_AVARIA", prob, onde);
 }
 
-// Lê um número decimal de uma tag filha (aceita "0,5" e "85%").
-// Devolve o valor lido, ou 'omissao' se não existir ou for inválido.
-static float Ler_Float(const XMLNode *no, const string &tag, float omissao = 0.0f)
+static bool Tipo_Motor_Valido(const string &tipo)
 {
-    float v;
-    if (XmlParaFloat(no->Texto_De(tag), v))
-        return v;
-    return omissao;
+    return tipo == "MCOMBUSTAO" || tipo == "MELETRICO" || tipo == "MINDUCAO";
 }
 
-// Lê as faixas VERDE, AMARELO e VERMELHO de um tipo de motor.
-// def: Nó DEFINICOES.
-// tipo: Tag do tipo (MCOMBUSTAO, MELETRICO ou MINDUCAO).
-// lim: Recebe as três faixas.
-// prob: Recebe a probabilidade de avaria desse tipo.
-// Devolve false se o tipo não estiver definido no XML.
-static bool Ler_Definicao_Motor(const XMLNode *def, const string &tipo, LimitesTemp &lim, float &prob)
+static bool Tipo_Sensor_Valido(const string &tipo)
 {
-    const XMLNode *t = def->Procurar(tipo);
-    if (t == NULL)
-        return false;
-    XmlParaPar(t->Texto_De("VERDE"), lim.verde.minimo, lim.verde.maximo);
-    XmlParaPar(t->Texto_De("AMARELO"), lim.amarelo.minimo, lim.amarelo.maximo);
-    XmlParaPar(t->Texto_De("VERMELHO"), lim.vermelho.minimo, lim.vermelho.maximo);
-    prob = Ler_Float(t, "PROB_AVARIA");
-    return true;
+    return tipo == "SHUMIDADE" || tipo == "SLUZ" || tipo == "SFUMO" ||
+           tipo == "SMISSIL" || tipo == "STEMPERATURA" || tipo == "SFOGO";
 }
 
 // Converte o texto do XML ("RUN", "START", ...) no enum ESTADO_MOTOR.
@@ -475,129 +598,176 @@ static ESTADO_MOTOR Texto_Para_Estado(const string &s)
     return STOP;
 }
 
+// Número da linha onde está a posição 'offset' do ficheiro (para as mensagens de erro).
+static int Linha_Do_Erro(const string &ficheiro, ptrdiff_t offset)
+{
+    ifstream in(ficheiro.c_str(), ios::binary);
+    int linha = 1;
+    char c;
+    for (ptrdiff_t i = 0; i < offset && in.get(c); i++)
+        if (c == '\n')
+            linha++;
+    return linha;
+}
+
 // Carrega a configuração da fábrica a partir de um ficheiro XML.
 // Lê as definições (nome, horário, vizinhança, dimensão e faixas de
 // temperatura de cada tipo de motor), cria os motores e os sensores
-// e adiciona-os à fábrica com Add().
+// e adiciona-os à fábrica com Add(). Também serve para carregar um
+// estado guardado (Relatorio ou Estado.txt), porque usa as mesmas tags.
 // ficheiro: Caminho do ficheiro XML.
 // Devolve true se o ficheiro foi lido; false se não abriu ou é inválido.
 bool Fabrica::Load(const string &ficheiro)
 {
-    string erro;
-    XMLNode *raiz = XMLNode::Carregar(ficheiro, erro);
-    if (raiz == NULL)
+    pugi::xml_document doc;
+    pugi::xml_parse_result resultado = doc.load_file(ficheiro.c_str());
+    if (!resultado)
     {
-        cout << "Erro no Load: " << erro << endl;
+        cout << "Erro no Load (" << ficheiro << "): " << resultado.description();
+        if (resultado.status != pugi::status_file_not_found && resultado.status != pugi::status_io_error)
+            cout << " (linha " << Linha_Do_Erro(ficheiro, resultado.offset) << ")";
+        cout << endl;
         return false;
     }
 
-    const XMLNode *def = raiz->Procurar("DEFINICOES");
-    if (def != NULL)
+    pugi::xml_node raiz = doc.child("DADOS");
+    if (!raiz)
     {
-        Set_Nome(def->Texto_De("NOME_EMPRESA"));
+        cout << "Erro no Load (" << ficheiro << "): falta a tag <DADOS>." << endl;
+        return false;
+    }
+
+    // ---------- 1. Definições ----------
+    pugi::xml_node def = raiz.child("DEFINICOES");
+    if (!def)
+    {
+        cout << "  Load: falta <DEFINICOES>; ficam os valores por omissao" << endl;
+    }
+    else
+    {
+        Set_Nome(Ler_Texto(def, "NOME_EMPRESA", Nome, "DEFINICOES"));
 
         Hora abre, fecha;
-        abre.horas = Ler_Int(def, "HORA_INICIO", 8);
+        abre.horas = Ler_Int(def, "HORA_INICIO", Hora_abertura.horas, "DEFINICOES");
         abre.minutos = 0;
-        fecha.horas = Ler_Int(def, "HORA_FECHO", 18);
+        fecha.horas = Ler_Int(def, "HORA_FECHO", Hora_encerramento.horas, "DEFINICOES");
         fecha.minutos = 0;
         Set_Horas(abre, fecha);
 
-        Set_Vizinhanca(Ler_Int(def, "VIZINHANCA_AVISO"));
-        Set_Dimensao(Ler_Posicao(def, "DIMENSAO_FABRICA"));
+        Set_Vizinhanca(Ler_Int(def, "VIZINHANCA_AVISO", Vizinhanca, "DEFINICOES"));
+        Set_Dimensao(Ler_Posicao(def, "DIMENSAO_FABRICA", "DEFINICOES"));
 
+        // Guardadas na fábrica: o Criar_Motor usa-as para cada motor
         Ler_Definicao_Motor(def, "MCOMBUSTAO", limComb, probComb);
         Ler_Definicao_Motor(def, "MELETRICO", limElet, probElet);
         Ler_Definicao_Motor(def, "MINDUCAO", limInd, probInd);
     }
 
     // ---------- 2. Motores ----------
-    const XMLNode *mot = raiz->Procurar("MOTORES");
-    if (mot != NULL)
+    int n_motores = 0;
+    pugi::xml_node motores = raiz.child("MOTORES");
+    if (!motores)
+        cout << "  Load: falta <MOTORES>" << endl;
+    for (pugi::xml_node n = motores.first_child(); n; n = n.next_sibling())
     {
-        const vector<XMLNode *> &lista = mot->Get_Filhos();
-        for (size_t i = 0; i < lista.size(); i++)
+        if (n.type() != pugi::node_element)
+            continue;
+        string tipo = n.name();
+        if (!Tipo_Motor_Valido(tipo))
         {
-            const XMLNode *n = lista[i];
-            string tipo = XmlNormaliza(n->Get_Nome());
+            cout << "  Load: tipo de motor desconhecido <" << tipo << ">, ignorado" << endl;
+            continue;
+        }
 
-            int id = Ler_Int(n, "ID");
-            string marca = n->Texto_De("MARCA");
-            Posicao p = Ler_Posicao(n, "POSICAO");
-            float consumo = Ler_Float(n, "CONSUMO_HORA");
+        int id = Ler_Int(n, "ID", -1, tipo);
+        if (id < 0)
+        {
+            cout << "  Load: motor <" << tipo << "> sem ID valido, ignorado" << endl;
+            continue;
+        }
+        string onde = tipo + " " + to_string(id);
+        string marca = Ler_Texto(n, "MARCA", "Sem marca", onde);
+        Posicao p = Ler_Posicao(n, "POSICAO", onde);
+        float consumo = Ler_Float(n, "CONSUMO_HORA", 0.0f, onde);
 
-            // Temp_Aviso = início da faixa amarela; Temp_Paragem = início da vermelha
-            Motor *m = NULL;
-            LimitesTemp lim;
-            if (tipo == "mcombustao")
-            {
-                lim = limComb;
-                m = new MotorCombustao(id, marca, p, consumo, lim.amarelo.minimo, lim.vermelho.minimo, probComb);
-            }
-            else if (tipo == "meletrico")
-            {
-                lim = limElet;
-                m = new MotorEletrico(id, marca, p, consumo, lim.amarelo.minimo, lim.vermelho.minimo, probElet);
-            }
-            else if (tipo == "minducao")
-            {
-                lim = limInd;
-                m = new MotorInducao(id, marca, p, consumo, lim.amarelo.minimo, lim.vermelho.minimo, probInd);
-            }
-            else
-            {
-                cout << "Load: tipo de motor desconhecido '" << n->Get_Nome() << "'" << endl;
-                continue;
-            }
+        Motor *m = Criar_Motor(tipo, id, marca, p, consumo);
+        if (m == NULL)
+        {
+            cout << "  Load: tipo de motor desconhecido <" << tipo << ">, ignorado" << endl;
+            continue;
+        }
 
-            m->Set_Limites(lim);
-            m->Set_Temperatura(Ler_Float(n, "VALOR_TEMP_ATUAL", 20.0f));
-            m->Set_Estado(Texto_Para_Estado(n->Texto_De("ESTADO_ATUAL")));
+        // Estado atual: opcional (num ficheiro de configuração pode não existir)
+        m->Set_Temperatura(Ler_Float(n, "VALOR_TEMP_ATUAL", 20.0f, onde, false));
+        m->Set_Estado(Texto_Para_Estado(Ler_Texto(n, "ESTADO_ATUAL", "STOP", onde, false)));
 
-            if (!Add(m))
-                delete m;   // sem permissão: não pode ficar perdido em memória
+        if (Add(m))
+        {
+            n_motores++;
+        }
+        else
+        {
+            cout << "  Load: motor " << id << " nao adicionado (ID repetido ou sem permissao)" << endl;
+            delete m;   // Não entrou na fábrica: não pode ficar perdido em memória
         }
     }
 
     // ---------- 3. Sensores ----------
-    const XMLNode *sen = raiz->Procurar("SENSORES");
-    if (sen != NULL)
+    int n_sensores = 0;
+    pugi::xml_node sensores = raiz.child("SENSORES");
+    if (!sensores)
+        cout << "  Load: falta <SENSORES>" << endl;
+    for (pugi::xml_node n = sensores.first_child(); n; n = n.next_sibling())
     {
-        const vector<XMLNode *> &lista = sen->Get_Filhos();
-        for (size_t i = 0; i < lista.size(); i++)
+        if (n.type() != pugi::node_element)
+            continue;
+        string tipo = n.name();
+        if (!Tipo_Sensor_Valido(tipo))
         {
-            const XMLNode *n = lista[i];
-            string tipo = XmlNormaliza(n->Get_Nome());
+            cout << "  Load: tipo de sensor desconhecido <" << tipo << ">, ignorado" << endl;
+            continue;
+        }
 
-            int id = Ler_Int(n, "ID");
-            string marca = n->Texto_De("MARCA");
-            Posicao p = Ler_Posicao(n, "POSICAO");
-            float prob = Ler_Float(n, "PROB_AVARIA");
-            float aviso = Ler_Float(n, "VALOR_AVISO");
-            float atual = Ler_Float(n, "VALOR_ATUAL");
+        int id = Ler_Int(n, "ID", -1, tipo);
+        if (id < 0)
+        {
+            cout << "  Load: sensor <" << tipo << "> sem ID valido, ignorado" << endl;
+            continue;
+        }
+        string onde = tipo + " " + to_string(id);
+        string marca = Ler_Texto(n, "MARCA", "Sem marca", onde);
+        Posicao p = Ler_Posicao(n, "POSICAO", onde);
+        float prob = Ler_Float(n, "PROB_AVARIA", 0.0f, onde);
+        float aviso = Ler_Float(n, "VALOR_AVISO", 0.0f, onde);
 
-            Sensor *s = NULL;
-            if (tipo == "shumidade")         s = new SensorHumidade(id, marca, p, prob, aviso, atual);
-            else if (tipo == "sluz")         s = new SensorLuz(id, marca, p, prob, aviso, atual);
-            else if (tipo == "sfumo")        s = new SensorFumo(id, marca, p, prob, aviso, atual);
-            else if (tipo == "smissil")      s = new SensorMissil(id, marca, p, prob, aviso, atual);
-            else if (tipo == "stemperatura") s = new SensorTemperatura(id, marca, p, prob, aviso, atual);
-            else if (tipo == "sfogo")        s = new SensorFogo(id, marca, p, prob, aviso, atual);
-            else
-            {
-                cout << "Load: tipo de sensor desconhecido '" << n->Get_Nome() << "'" << endl;
-                continue;
-            }
+        // Um estado guardado pode ter "AVARIA" no valor atual: volta a ser -1
+        float atual = 0.0f;
+        if (Ler_Texto(n, "VALOR_ATUAL", "", onde, false) == "AVARIA")
+            atual = -1.0f;
+        else
+            atual = Ler_Float(n, "VALOR_ATUAL", 0.0f, onde);
 
-            if (!Add(s))
-                delete s;
+        Sensor *s = Criar_Sensor(tipo, id, marca, p, prob, aviso, atual);
+        if (s == NULL)
+        {
+            cout << "  Load: tipo de sensor desconhecido <" << tipo << ">, ignorado" << endl;
+            continue;
+        }
+        if (Add(s))
+        {
+            n_sensores++;
+        }
+        else
+        {
+            cout << "  Load: sensor " << id << " nao adicionado (ID repetido ou sem permissao)" << endl;
+            delete s;
         }
     }
 
-    delete raiz;   // apaga a árvore do XML; os motores e sensores ficam na fábrica
+    cout << "Load: " << n_motores << " motor(es) e " << n_sensores
+         << " sensor(es) carregados de " << ficheiro << endl;
     return true;
 }
-
 
 // Escreve o bloco de definicoes de um tipo de motor no formato esperado pelo simulador.
 static void Escrever_Definicao_Motor(ofstream &out, const string &tag, const LimitesTemp &lim, float prob)
@@ -866,43 +1036,65 @@ list<Motor *> *Fabrica::Ranking_Dos_Mais_Trabalhadores()
 // AVISOS AO GESTOR E SIMULACAO
 // ==============================================================================
 
+// Escreve o aviso no ecrã e guarda-o no histórico, com o dia e a hora
+// da simulação em que aconteceu.
+void Fabrica::Registar_Aviso(const string &mensagem)
+{
+    stringstream quando;
+    if (horaAtual < 0)
+        quando << "[antes da simulacao]";
+    else
+        quando << "[Dia " << diaAtual << " " << setw(2) << setfill('0') << horaAtual << ":00]";
+
+    cout << "  [AVISO AO GESTOR] " << mensagem << endl;
+    historicoAvisos.push_back(quando.str() + " " + mensagem);
+}
+
+void Fabrica::Listar_Avisos(ostream &f)
+{
+    f << "--- Historico de avisos ao gestor (" << historicoAvisos.size() << ") ---" << endl;
+    list<string>::iterator it;
+    for (it = historicoAvisos.begin(); it != historicoAvisos.end(); it++)
+        f << *it << endl;
+}
+
 // Informa o gestor sobre o dispositivo com este ID, explicando o problema
 // a partir do estado atual (motor quente, parado, avariado, sensor em alerta...).
 void Fabrica::Avisar_gestor(int _id)
 {
+    stringstream msg;
+
     Motor *m = Procurar_Motor(_id);
+    Sensor *s = (m == NULL) ? Procurar_Sensor(_id) : NULL;
+
     if (m != NULL)
     {
-        cout << "  [AVISO AO GESTOR] Motor " << _id << " (" << m->Get_Marca()
-             << ", " << m->Get_Tipo() << "): ";
+        msg << "Motor " << _id << " (" << m->Get_Marca() << ", " << m->Get_Tipo() << "): ";
         if (m->Get_Estado() == AVARIADO)
-            cout << "AVARIOU, precisa de manutencao";
+            msg << "AVARIOU, precisa de manutencao";
         else if (m->Get_Classe_Temp() == VERMELHO)
-            cout << "temperatura " << m->Get_Temperatura() << " (VERMELHO), motor parado para se proteger";
+            msg << "temperatura " << m->Get_Temperatura() << " (VERMELHO), motor parado para se proteger";
         else if (m->Get_Classe_Temp() == AMARELO)
-            cout << "a aquecer, temperatura " << m->Get_Temperatura() << " (AMARELO)";
+            msg << "a aquecer, temperatura " << m->Get_Temperatura() << " (AMARELO)";
         else
-            cout << "temperatura " << m->Get_Temperatura() << " (" << m->GetCorString() << ")";
-        cout << endl;
-        return;
+            msg << "temperatura " << m->Get_Temperatura() << " (" << m->GetCorString() << ")";
     }
-
-    Sensor *s = Procurar_Sensor(_id);
-    if (s != NULL)
+    else if (s != NULL)
     {
-        cout << "  [AVISO AO GESTOR] Sensor " << _id << " (" << s->Get_Marca()
-             << ", " << s->Get_Tipo() << "): ";
+        msg << "Sensor " << _id << " (" << s->Get_Marca() << ", " << s->Get_Tipo() << "): ";
         if (s->Get_Valor() == -1)
-            cout << "AVARIOU, precisa de manutencao";
+            msg << "AVARIOU, precisa de manutencao";
         else if (s->Em_Alerta())
-            cout << "EM ALERTA, valor " << s->GetValorAtualString() << " (aviso: " << s->Get_Aviso() << ")";
+            msg << "EM ALERTA, valor " << s->GetValorAtualString() << " (aviso: " << s->Get_Aviso() << ")";
         else
-            cout << "valor " << s->GetValorAtualString();
-        cout << endl;
-        return;
+            msg << "valor " << s->GetValorAtualString();
+    }
+    else
+    {
+        msg << "Dispositivo " << _id << " nao encontrado";
     }
 
-    cout << "  [AVISO AO GESTOR] Dispositivo " << _id << " nao encontrado." << endl;
+    Registar_Aviso(msg.str());
 }
 
 // A fábrica está aberta entre a hora de abertura (incluída) e a de fecho
@@ -1046,20 +1238,186 @@ void Fabrica::Verificar_Sensor(Sensor *s, float valor_antes, int &avisos)
     }
 }
 
-// Um sensor entrou em alerta: o gestor é sempre informado.
-// É também aqui que cada tipo de sensor desencadeia a sua reação
-// (Aviso_Humidade, Aviso_Fumo, Aviso_Luz, Aviso_Missel).
+// Um sensor entrou em alerta: o gestor é sempre informado e cada tipo de
+// sensor desencadeia a sua reação. O sensor de fogo é tratado como o de
+// fumo (evacuar a fábrica); o de temperatura ambiente só avisa o gestor.
 void Fabrica::Tratar_Alerta_Sensor(Sensor *s)
 {
     Avisar_gestor(s->Get_Id());
+
+    string tipo = s->Get_Tipo();
+    list<Motor *> desligados;   // Só ponteiros: os motores continuam a ser da fábrica
+
+    if (tipo == "SHUMIDADE")
+        Aviso_Humidade(desligados);
+    else if (tipo == "SFUMO" || tipo == "SFOGO")
+        Aviso_Fumo(desligados, videoSaidas);
+    else if (tipo == "SLUZ")
+        Aviso_Luz(videoBoaNoite);
+    else if (tipo == "SMISSIL")
+        Aviso_Missel(videoAbrigos);
+}
+
+// Muda a leitura de um sensor e verifica-o logo, como se fosse uma hora
+// da simulação (avisa se avariou ou se entrou em alerta). Conta sempre
+// como uma leitura nova: se o valor estiver em alerta, a fábrica reage,
+// mesmo que o sensor já estivesse em alerta antes.
+bool Fabrica::Forcar_Valor_Sensor(int id, float valor)
+{
+    Sensor *s = Procurar_Sensor(id);
+    if (s == NULL)
+        return false;
+
+    float antes = s->Get_Valor();
+    sensorEmAlerta[id] = false;
+    s->Set_Valor(valor);
+    int avisos = 0;
+    Verificar_Sensor(s, antes, avisos);
+    return true;
+}
+
+// ==============================================================================
+// AVISOS DOS SENSORES
+// ==============================================================================
+
+// Distância em linha reta entre duas posições da fábrica.
+static double Distancia(Posicao a, Posicao b)
+{
+    double dx = a.x - b.x;
+    double dy = a.y - b.y;
+    return sqrt(dx * dx + dy * dy);
+}
+
+// Abre um vídeo no leitor do sistema sem parar o programa.
+// Se o ficheiro não existir, só avisa: a simulação continua.
+void Fabrica::Abrir_Video(const string &fich)
+{
+    ifstream teste(fich.c_str());
+    if (!teste)
+    {
+        cout << "  >> Video " << fich << " nao encontrado (coloque-o na pasta do projeto)" << endl;
+        return;
+    }
+    teste.close();
+    cout << "  >> A mostrar o video " << fich << endl;
+
+#ifdef _WIN32
+    // O "start" do Windows abre o ficheiro no leitor predefinido sem esperar;
+    // o caminho tem de usar barras invertidas em vez de '/'
+    string caminho = fich;
+    for (size_t i = 0; i < caminho.size(); i++)
+        if (caminho[i] == '/')
+            caminho[i] = '\\';
+    string comando = "start \"\" \"" + caminho + "\"";
+#elif defined(__APPLE__)
+    string comando = "open \"" + fich + "\"";
+#else
+    string comando = "xdg-open \"" + fich + "\" > /dev/null 2>&1 &";
+#endif
+    if (system(comando.c_str()) != 0)
+        cout << "  >> Nao foi possivel abrir o video " << fich << endl;
+}
+
+int Fabrica::Aviso_Humidade(list<Motor *> &lm)
+{
+    int desligados = 0;
+    stringstream ids;
+
+    list<Sensor *>::iterator itS;
+    for (itS = listaSensores.begin(); itS != listaSensores.end(); itS++)
+    {
+        Sensor *s = *itS;
+        if (s->Get_Tipo() != "SHUMIDADE" || !s->Em_Alerta())
+            continue;
+
+        list<Motor *>::iterator itM;
+        for (itM = listaMotores.begin(); itM != listaMotores.end(); itM++)
+        {
+            Motor *m = *itM;
+            bool a_trabalhar = (m->Get_Estado() == RUN || m->Get_Estado() == START);
+            if (a_trabalhar && Distancia(s->Get_Pos(), m->Get_Pos()) <= Vizinhanca)
+            {
+                m->Stop();   // Já parado não volta a entrar na lista (sem repetidos)
+                lm.push_back(m);
+                ids << " " << m->Get_Id();
+                desligados++;
+            }
+        }
+    }
+
+    stringstream msg;
+    msg << "Humidade: " << desligados << " motor(es) desligado(s) num raio de " << Vizinhanca;
+    if (desligados > 0)
+        msg << " (ID:" << ids.str() << ")";
+    Registar_Aviso(msg.str());
+    return desligados;
+}
+
+int Fabrica::Aviso_Fumo(list<Motor *> &lm, string fich_video)
+{
+    int desligados = 0;
+    list<Motor *>::iterator it;
+    for (it = listaMotores.begin(); it != listaMotores.end(); it++)
+    {
+        ESTADO_MOTOR e = (*it)->Get_Estado();
+        if (e == RUN || e == START)
+        {
+            (*it)->Stop();
+            lm.push_back(*it);
+            desligados++;
+        }
+    }
+
+    stringstream msg;
+    msg << "FUMO/FOGO: todos os motores desligados (" << desligados
+        << "). Sair pelas saidas de emergencia";
+    Registar_Aviso(msg.str());
+    Abrir_Video(fich_video);
+    return desligados;
+}
+
+int Fabrica::Aviso_Luz(string fich_video)
+{
+    int em_alerta = 0;
+    list<Sensor *>::iterator it;
+    for (it = listaSensores.begin(); it != listaSensores.end(); it++)
+    {
+        if ((*it)->Get_Tipo() == "SLUZ" && (*it)->Em_Alerta())
+            em_alerta++;
+    }
+
+    Registar_Aviso("Luz: esta a escurecer, bom regresso a casa!");
+    Abrir_Video(fich_video);
+    return em_alerta;
+}
+
+void Fabrica::Aviso_Missel(string fvideo, string festado)
+{
+    Abrir_Video(fvideo);
+    int parados = Parar_Motores();
+    desligada = true;
+
+    // O estado fica no mesmo formato XML do relatório: o Load consegue lê-lo
+    Relatorio(festado);
+
+    stringstream msg;
+    msg << "MISSIL: fabrica desligada por completo (" << parados
+        << " motor(es) parado(s)). Dirijam-se aos abrigos. Estado guardado em " << festado;
+    Registar_Aviso(msg.str());
 }
 
 // Simula uma hora: à hora de abertura arranca os motores e, com a
 // fábrica fechada, mantém-nos parados. Enquanto está aberta os motores trabalham (Run); os
 // sensores trabalham sempre, mesmo com a fábrica fechada.
-int Fabrica::Executar_Hora(int hora)
+int Fabrica::Executar_Hora(int hora, int dia)
 {
     int avisos = 0;
+    horaAtual = hora;
+    diaAtual = dia;
+
+    // Depois de um alerta de míssil a fábrica fica desligada: nada trabalha
+    if (desligada)
+        return 0;
 
     if (hora == Hora_abertura.horas)
     {

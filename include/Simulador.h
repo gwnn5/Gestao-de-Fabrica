@@ -52,6 +52,7 @@ class Simulador
         void Op_HTML();
         void Op_Utilizadores();
         void Op_Velocidade();
+        void Op_Testar_Aviso();
 
         // Verifica uma permissao e explica ao utilizador quando nao a tem.
         bool Tem_Permissao(bool permitido, const string &acao);
