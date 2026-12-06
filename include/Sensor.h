@@ -40,6 +40,11 @@ class Sensor : public Dispositivo {
 
         // Simula uma leitura: o sensor pode avariar ou o valor varia um pouco.
         virtual void Run();
+
+        // Hora atual da simulacao, dada pela fabrica antes de cada Run.
+        // Por omissao os sensores nao precisam dela; o de luz redefine este
+        // metodo para saber se e de dia ou de noite.
+        virtual void Set_Hora(int) {}
         
         void Mostrar(ostream &f) const override;
 };

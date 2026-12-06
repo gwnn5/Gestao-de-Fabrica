@@ -324,21 +324,147 @@ ESTADO_MOTOR Fabrica::Get_Estado(int id_motor)
 
 // Lista a fábrica: nome, horário, motores e sensores.
 // f: Stream de saída (por omissão, o ecrã).
-void Fabrica::Listar(ostream &f)
-{
-    f << "=== Fabrica: " << Nome << " ===" << endl;
-    f << "Horario: " << Hora_abertura.horas << "h - "
-      << Hora_encerramento.horas << "h" << endl;
+// ---------- Ajudas para as tabelas do Listar ----------
 
-    f << "--- Motores (" << listaMotores.size() << ") ---" << endl;
+// Devolve o código de cor, ou "" quando não se usam cores (ex.: ficheiro).
+static string Cor(bool cores, const char *codigo)
+{
+    if (cores)
+        return codigo;
+    return "";
+}
+
+static const char *Cor_Do_Estado(ESTADO_MOTOR e)
+{
+    switch (e)
+    {
+        case RUN:      return COR_VERDE;
+        case START:    return COR_CIANO;
+        case STOP:     return COR_CINZA;
+        case AVARIADO: return COR_VERMELHO;
+    }
+    return COR_NORMAL;
+}
+
+static const char *Cor_Da_Classe(CLASSE_TEMP c)
+{
+    switch (c)
+    {
+        case VERDE:    return COR_VERDE;
+        case AMARELO:  return COR_AMARELO;
+        case VERMELHO: return COR_VERMELHO;
+    }
+    return COR_NORMAL;
+}
+
+// Nome curto de um tipo: "MCOMBUSTAO" -> "Combustao", "SHUMIDADE" -> "Humidade"
+static string Nome_Do_Tipo(const string &tipo)
+{
+    if (tipo.size() < 2)
+        return tipo;
+    string nome = tipo.substr(1);   // Tira o M ou o S do início
+    for (size_t i = 1; i < nome.size(); i++)
+        nome[i] = (char)tolower((unsigned char)nome[i]);
+    return nome;
+}
+
+// Corta um texto para caber numa coluna da tabela
+static string Cortar(const string &texto, size_t maximo)
+{
+    if (texto.size() <= maximo)
+        return texto;
+    return texto.substr(0, maximo);
+}
+
+void Fabrica::Listar(ostream &f, bool cores)
+{
+    f << string(78, '=') << endl;
+    f << Cor(cores, COR_NEGRITO) << "  " << Nome << Cor(cores, COR_NORMAL)
+      << "    Horario: " << Hora_abertura.horas << "h - " << Hora_encerramento.horas << "h"
+      << "    Dimensao: " << Dimensao.x << " x " << Dimensao.y << endl;
+    f << string(78, '=') << endl;
+    Listar_Tabela(f, cores);
+}
+
+void Fabrica::Listar_Tabela(ostream &f, bool cores)
+{
+    // O setw/left/right mudam o formato do stream: guarda-se o original
+    // para o repor no fim e não estragar o que se escreve a seguir
+    ios::fmtflags formato = f.flags();
+
+    // ---------- Motores ----------
+    f << Cor(cores, COR_NEGRITO) << "  MOTORES (" << listaMotores.size() << ")" << Cor(cores, COR_NORMAL)
+      << "   " << Contar_Motores(RUN) + Contar_Motores(START) << " a trabalhar, "
+      << Contar_Motores(STOP) << " parados, "
+      << Contar_Motores(AVARIADO) << " avariados    Consumo: " << Consumo_Atual() << " /h" << endl;
+    f << Cor(cores, COR_CINZA) << "  " << setw(4) << right << "ID" << "  " << setw(11) << left << "Tipo"
+      << "  " << setw(13) << left << "Marca" << "  " << setw(7) << left << "Posicao"
+      << "  " << setw(5) << right << "Temp." << "  " << setw(9) << left << "Estado"
+      << "  Cor" << Cor(cores, COR_NORMAL) << endl;
+    if (listaMotores.empty())
+        f << "    (sem motores)" << endl;
+
     list<Motor *>::iterator itM;
     for (itM = listaMotores.begin(); itM != listaMotores.end(); itM++)
-        (*itM)->Mostrar(f);
+    {
+        Motor *m = *itM;
+        stringstream pos;
+        pos << m->Get_Pos().x << "," << m->Get_Pos().y;
+        f << "  " << setw(4) << right << m->Get_Id()
+          << "  " << setw(11) << left << Nome_Do_Tipo(m->Get_Tipo())
+          << "  " << setw(13) << left << Cortar(m->Get_Marca(), 13)
+          << "  " << setw(7) << left << pos.str()
+          << "  " << setw(5) << right << (int)m->Get_Temperatura() << "  "
+          << Cor(cores, Cor_Do_Estado(m->Get_Estado())) << setw(9) << left << m->GetEstadoString()
+          << Cor(cores, COR_NORMAL) << "  "
+          << Cor(cores, Cor_Da_Classe(m->Get_Classe_Temp())) << m->GetCorString()
+          << Cor(cores, COR_NORMAL) << endl;
+    }
 
-    f << "--- Sensores (" << listaSensores.size() << ") ---" << endl;
+    // ---------- Sensores ----------
+    // As linhas são montadas primeiro, para o título poder dizer quantos há em alerta
+    stringstream linhas;
+    int em_alerta = 0, avariados = 0;
     list<Sensor *>::iterator itS;
     for (itS = listaSensores.begin(); itS != listaSensores.end(); itS++)
-        (*itS)->Mostrar(f);
+    {
+        Sensor *s = *itS;
+        string estado = "OK";
+        const char *cor = COR_VERDE;
+        if (s->Get_Valor() == -1)
+        {
+            estado = "AVARIADO";
+            cor = COR_VERMELHO;
+            avariados++;
+        }
+        else if (s->Em_Alerta())
+        {
+            estado = "ALERTA";
+            cor = COR_AMARELO;
+            em_alerta++;
+        }
+        stringstream pos;
+        pos << s->Get_Pos().x << "," << s->Get_Pos().y;
+        linhas << "  " << setw(4) << right << s->Get_Id()
+               << "  " << setw(11) << left << Nome_Do_Tipo(s->Get_Tipo())
+               << "  " << setw(13) << left << Cortar(s->Get_Marca(), 13)
+               << "  " << setw(7) << left << pos.str()
+               << "  " << setw(6) << right << s->GetValorAtualString()
+               << "  " << setw(5) << right << s->Get_Aviso() << "  "
+               << Cor(cores, cor) << estado << Cor(cores, COR_NORMAL) << endl;
+    }
+
+    f << endl << Cor(cores, COR_NEGRITO) << "  SENSORES (" << listaSensores.size() << ")"
+      << Cor(cores, COR_NORMAL) << "   " << em_alerta << " em alerta, " << avariados << " avariados" << endl;
+    f << Cor(cores, COR_CINZA) << "  " << setw(4) << right << "ID" << "  " << setw(11) << left << "Tipo"
+      << "  " << setw(13) << left << "Marca" << "  " << setw(7) << left << "Posicao"
+      << "  " << setw(6) << right << "Valor" << "  " << setw(5) << right << "Aviso"
+      << "  Estado" << Cor(cores, COR_NORMAL) << endl;
+    if (listaSensores.empty())
+        f << "    (sem sensores)" << endl;
+    f << linhas.str();
+
+    f.flags(formato);
 }
 
 // Converte um texto para maiúsculas (para comparar tipos sem ligar a maiúsculas).
@@ -1450,6 +1576,7 @@ int Fabrica::Executar_Hora(int hora, int dia)
     {
         Sensor *s = *itS;
         float antes = s->Get_Valor();
+        s->Set_Hora(hora);   // O sensor de luz precisa de saber se e dia ou noite
         s->Run();
         Verificar_Sensor(s, antes, avisos);
     }

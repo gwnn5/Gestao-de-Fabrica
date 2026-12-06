@@ -54,8 +54,12 @@ class Fabrica
         Motor *Criar_Motor(string tipo, int id, string marca, Posicao p, float consumo);
         Sensor *Criar_Sensor(string tipo, int id, string marca, Posicao p,
                              float prob, float valor_aviso, float valor_atual);
-        // Escreve o nome, o horário e todos os motores e sensores.
-        void Listar(ostream &f = std::cout);
+        // Escreve o nome, o horário e todos os motores e sensores em tabela.
+        // cores: true só para escrever numa consola que aceite cores.
+        void Listar(ostream &f = std::cout, bool cores = false);
+        // Só as tabelas de motores e de sensores (o painel do simulador
+        // usa-as por baixo do seu próprio cabeçalho).
+        void Listar_Tabela(ostream &f = std::cout, bool cores = false);
         // Põe em STOP o motor com este ID (não faz nada se não existir).
         void Desligar(int id_motor);
         // Estado do motor com este ID (STOP se não existir).

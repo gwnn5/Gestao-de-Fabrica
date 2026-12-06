@@ -15,7 +15,7 @@
 using namespace std;
 
 // ==============================================================================
-// TECLADO E PAUSA
+// TECLADO, PAUSA E CORES
 // Ler uma tecla sem parar o programa nao existe em C++ standard, por isso
 // estas funcoes dependem do sistema operativo. No Windows (Code::Blocks)
 // usa-se conio.h; em Linux/macOS usa-se o terminal em modo imediato.
@@ -27,6 +27,21 @@ static void Modo_Tecla_Imediata(bool) {}
 static bool Tecla_Disponivel() { return _kbhit() != 0; }
 static int Ler_Tecla() { return _getch(); }
 static void Esperar_ms(int ms) { Sleep(ms); }
+
+#ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+#define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004   // Falta nos headers do MinGW mais antigos
+#endif
+
+// A consola do Windows 10/11 so percebe os codigos de cor (e o de limpar
+// o ecra) depois de ligado este modo. Devolve false se nao for possivel.
+static bool Ativar_Cores()
+{
+    HANDLE consola = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD modo = 0;
+    if (consola == INVALID_HANDLE_VALUE || !GetConsoleMode(consola, &modo))
+        return false;   // A saida nao e uma consola (ex.: foi redirecionada para um ficheiro)
+    return SetConsoleMode(consola, modo | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0;
+}
 
 #else
 #include <termios.h>
@@ -79,9 +94,25 @@ static int Ler_Tecla()
 }
 
 static void Esperar_ms(int ms) { usleep(ms * 1000); }
+
+// Os terminais de Linux/macOS ja percebem as cores; so nao se usam
+// quando a saida vai para um ficheiro em vez do ecra.
+static bool Ativar_Cores() { return isatty(STDOUT_FILENO) != 0; }
 #endif
 
-// Texto de um estado de motor, para mostrar no menu
+// ==============================================================================
+// AJUDAS PARA O PAINEL E O MENU
+// As cores (COR_VERDE, ...) estao no uteis.h, porque a Fabrica tambem as usa.
+// ==============================================================================
+
+static const int LARGURA = 78;   // Largura das linhas do painel
+
+static string Linha(char c)
+{
+    return string(LARGURA, c);
+}
+
+// Texto de um estado de motor, para mostrar no painel e no menu
 static string Texto_Estado(ESTADO_MOTOR e)
 {
     switch (e)
@@ -92,6 +123,32 @@ static string Texto_Estado(ESTADO_MOTOR e)
         case AVARIADO: return "AVARIADO";
     }
     return "?";
+}
+
+// Cor de uma linha de aviso, conforme a gravidade do que diz
+static const char *Cor_Do_Aviso(const string &linha)
+{
+    if (linha.find("VERMELHO") != string::npos || linha.find("AVARIOU") != string::npos ||
+        linha.find("MISSIL") != string::npos || linha.find("FUMO") != string::npos)
+        return COR_VERMELHO;
+    if (linha.find("AMARELO") != string::npos || linha.find("ALERTA") != string::npos ||
+        linha.find("Humidade") != string::npos || linha.find("Luz") != string::npos)
+        return COR_AMARELO;
+    if (linha.find(">>") != string::npos)
+        return COR_CIANO;
+    return COR_NORMAL;
+}
+
+// Uma linha do menu: duas colunas dentro da caixa
+static void Linha_Menu(const string &esquerda, const string &direita)
+{
+    cout << "  | " << setw(32) << left << esquerda
+         << "| " << setw(31) << left << direita << "|" << endl;
+}
+
+static void Borda_Menu()
+{
+    cout << "  +" << string(66, '-') << "+" << endl;
 }
 
 // ==============================================================================
@@ -105,6 +162,7 @@ Simulador::Simulador(Fabrica *f, int pausa_ms)
     hora = (f != NULL) ? f->Get_Hora_Abertura() : 8;   // O dia comeca a abertura
     this->pausa_ms = pausa_ms;
     terminar = false;
+    cores = Ativar_Cores();
     fich_simulador = "Simulador.xml";
     fich_relatorio = "Relatorio.xml";
 }
@@ -120,26 +178,33 @@ void Simulador::Executar()
     if (fab == NULL)
         return;
 
-    cout << "==========================================================" << endl;
-    cout << " Simulacao da fabrica: " << fab->Get_Nome() << endl;
-    cout << " Horario: " << fab->Get_Hora_Abertura() << "h - " << fab->Get_Hora_Fecho() << "h" << endl;
-    cout << " Carregue na tecla M a qualquer momento para abrir o menu." << endl;
-    cout << " O estado e gravado a cada hora em " << fich_simulador
+    // A fabrica tal como foi carregada, seguida das instrucoes
+    cout << endl;
+    fab->Listar(cout, cores);
+    cout << Linha('-') << endl;
+    cout << Cor(COR_NEGRITO) << "  SIMULACAO" << Cor(COR_NORMAL) << endl;
+    cout << "  - O ecra e atualizado a cada hora simulada (de noite passa mais depressa)." << endl;
+    cout << "  - Carregue na tecla M a qualquer momento para abrir o menu." << endl;
+    cout << "  - O estado e gravado a cada hora em " << fich_simulador
          << " (para o simulador grafico)." << endl;
-    cout << "==========================================================" << endl;
+    cout << Linha('=') << endl;
+    Ler_Texto("Carregue Enter para comecar a simulacao...", " ");
 
     Modo_Tecla_Imediata(true);
     while (!terminar)
     {
         Executar_Hora_Atual();
 
-        if (!fab->Esta_Desligada() && Esperar_Tecla_M())
+        // Com a fabrica fechada nada trabalha: a noite passa 4 vezes mais depressa
+        int espera = fab->Esta_Aberta(hora) ? pausa_ms : pausa_ms / 4;
+        if (!fab->Esta_Desligada() && Esperar_Tecla_M(espera))
             Menu();
 
         // Um alerta de míssil desliga a fábrica por completo: acaba a simulação
         if (fab->Esta_Desligada())
         {
-            cout << endl << "*** A fabrica foi desligada por um alerta de missil. ***" << endl
+            cout << endl << Cor(COR_VERMELHO) << Cor(COR_NEGRITO)
+                 << "*** A fabrica foi desligada por um alerta de missil. ***" << Cor(COR_NORMAL) << endl
                  << "O estado ficou guardado em Estado.txt; ao reabrir o programa pode retoma-lo." << endl;
             terminar = true;
         }
@@ -150,23 +215,16 @@ void Simulador::Executar()
     cout << "Simulacao terminada." << endl;
 }
 
-// Simula a hora atual e mostra o resumo dessa hora.
+// Simula a hora atual e mostra o painel dessa hora.
 void Simulador::Executar_Hora_Atual()
 {
-    cout << endl << "=== Dia " << dia << " | " << setw(2) << setfill('0') << hora << ":00"
-         << setfill(' ') << " | " << (fab->Esta_Aberta(hora) ? "ABERTA " : "FECHADA")
-         << " ===  (M = menu)" << endl;
+    // Durante a hora a fabrica escreve avisos ao gestor (e a abertura e o
+    // fecho) no cout. O rdbuf desvia o cout para a string 'eventos' enquanto
+    // isso acontece, para esses avisos aparecerem no fundo do painel.
+    stringstream eventos;
+    streambuf *ecra = cout.rdbuf(eventos.rdbuf());
 
     int avisos = fab->Executar_Hora(hora, dia);
-
-    cout << "  Motores: " << fab->Contar_Motores(RUN) << " RUN, "
-         << fab->Contar_Motores(START) << " START, "
-         << fab->Contar_Motores(STOP) << " STOP, "
-         << fab->Contar_Motores(AVARIADO) << " AVARIADO"
-         << " | Consumo: " << fab->Consumo_Atual() << " /h";
-    if (avisos > 0)
-        cout << " | Avisos ao gestor: " << avisos;
-    cout << endl;
 
     // Estado atual para o simulador grafico
     fab->Relatorio(fich_simulador);
@@ -177,6 +235,81 @@ void Simulador::Executar_Hora_Atual()
         fab->Relatorio(fich_relatorio);
         cout << "  >> Relatorio do dia " << dia << " guardado em " << fich_relatorio << endl;
     }
+
+    cout.rdbuf(ecra);   // O cout volta a escrever no ecra
+    Mostrar_Painel(eventos.str(), avisos);
+}
+
+// Mostra o estado da fabrica numa so pagina: cabecalho, motores, sensores
+// e os avisos desta hora.
+void Simulador::Mostrar_Painel(const string &eventos, int avisos)
+{
+    // O painel e montado todo numa string e so depois vai para o ecra,
+    // de uma vez, para o ecra nao "piscar" enquanto e escrito.
+    stringstream p;
+    User *ut = fab->Get_Utilizador_Atual();
+    bool aberta = fab->Esta_Aberta(hora);
+
+    // ---------- Cabecalho ----------
+    p << Linha('=') << endl;
+    p << Cor(COR_NEGRITO) << "  " << fab->Get_Nome() << Cor(COR_NORMAL)
+      << "    Dia " << dia << "  " << setw(2) << setfill('0') << hora << ":00" << setfill(' ') << "  "
+      << Cor(aberta ? COR_VERDE : COR_CINZA) << (aberta ? "ABERTA" : "FECHADA") << Cor(COR_NORMAL)
+      << " (" << fab->Get_Hora_Abertura() << "h-" << fab->Get_Hora_Fecho() << "h)"
+      << "    Utilizador: " << ut->Get_Nome() << " (" << ut->Get_Tipo() << ")" << endl;
+    p << Linha('=') << endl;
+
+    // ---------- Motores e sensores (tabelas da Fabrica) ----------
+    fab->Listar_Tabela(p, cores);
+
+    // ---------- Avisos desta hora ----------
+    p << Linha('-') << endl;
+    p << Cor(COR_NEGRITO) << "  AVISOS DESTA HORA" << Cor(COR_NORMAL);
+    if (avisos > 0)
+        p << " (" << avisos << " ao gestor)";
+    p << endl;
+
+    const string prefixo = "[AVISO AO GESTOR] ";
+    stringstream texto(eventos);
+    string linha;
+    bool algum = false;
+    while (getline(texto, linha))
+    {
+        if (linha.empty())
+            continue;
+        // O titulo ja diz que sao avisos: troca o prefixo por um '!'
+        size_t pos = linha.find(prefixo);
+        if (pos != string::npos)
+            linha = "  ! " + linha.substr(pos + prefixo.size());
+        p << Cor(Cor_Do_Aviso(linha)) << linha << Cor(COR_NORMAL) << endl;
+        algum = true;
+    }
+    if (!algum)
+        p << Cor(COR_CINZA) << "    Nada a assinalar." << Cor(COR_NORMAL) << endl;
+
+    // ---------- Rodape ----------
+    p << Linha('=') << endl;
+    p << "  " << Cor(COR_NEGRITO) << "[M]" << Cor(COR_NORMAL) << " Menu        1 hora = "
+      << fixed << setprecision(1) << pausa_ms / 1000.0 << " s (de noite "
+      << pausa_ms / 4000.0 << " s), muda no menu 15" << endl;
+
+    Limpar_Ecra();
+    cout << p.str() << flush;
+}
+
+void Simulador::Limpar_Ecra()
+{
+    if (cores)
+        cout << "\033[2J\033[H";   // Apaga o ecra e poe o cursor no canto de cima
+    else
+        cout << endl;              // Saida para ficheiro: so separa as horas
+}
+
+string Simulador::Cor(const char *codigo) const
+{
+    if (cores)
+        return codigo;
+    return "";
 }
 
 void Simulador::Avancar_Relogio()
@@ -191,9 +324,9 @@ void Simulador::Avancar_Relogio()
 
 // Espera o tempo entre duas horas em pequenos intervalos, para reagir
 // logo a tecla M. As outras teclas sao ignoradas.
-bool Simulador::Esperar_Tecla_M()
+bool Simulador::Esperar_Tecla_M(int ms)
 {
-    int passos = pausa_ms / 50;
+    int passos = ms / 50;
     if (passos < 1)
         passos = 1;
 
@@ -223,30 +356,34 @@ void Simulador::Menu()
     Modo_Tecla_Imediata(false);
 
     User *ut = fab->Get_Utilizador_Atual();
-    cout << endl << "================ MENU (simulacao em pausa) ================" << endl;
-    cout << " Dia " << dia << ", " << setw(2) << setfill('0') << hora << ":00" << setfill(' ')
-         << " | Utilizador: " << ut->Get_Nome() << " (" << ut->Get_Tipo() << ")" << endl;
-    cout << "  1 - Listar o estado da fabrica" << endl;
-    cout << "  2 - Listar motores de um tipo" << endl;
-    cout << "  3 - Estado de um motor" << endl;
-    cout << "  4 - Desligar um motor" << endl;
-    cout << "  5 - Ligar um motor" << endl;
-    cout << "  6 - Adicionar motor" << endl;
-    cout << "  7 - Adicionar sensor" << endl;
-    cout << "  8 - Adicionar utilizador" << endl;
-    cout << "  9 - Remover motor, sensor ou utilizador" << endl;
-    cout << " 10 - Manutencao" << endl;
-    cout << " 11 - Rankings (marcas que mais avariam e motores que mais trabalharam)" << endl;
-    cout << " 12 - Relatorio XML" << endl;
-    cout << " 13 - Listagem HTML" << endl;
-    cout << " 14 - Ver utilizadores / trocar de utilizador" << endl;
-    cout << " 15 - Velocidade da simulacao" << endl;
-    cout << " 16 - Historico de avisos ao gestor" << endl;
-    cout << " 17 - Testar um aviso (mudar o valor de um sensor)" << endl;
-    cout << "  0 - Continuar a simulacao" << endl;
-    cout << " 99 - Sair do programa" << endl;
+    stringstream titulo, quem;
+    titulo << "MENU (simulacao em pausa)          Dia " << dia << ", "
+           << setw(2) << setfill('0') << hora << ":00";
+    quem << "Utilizador: " << ut->Get_Nome() << " (" << ut->Get_Tipo() << ")";
 
-    int opcao = Ler_Inteiro("Opcao: ");
+    cout << endl;
+    Borda_Menu();
+    cout << "  | " << Cor(COR_NEGRITO) << setw(64) << left << titulo.str() << Cor(COR_NORMAL) << " |" << endl;
+    cout << "  | " << setw(64) << left << quem.str() << " |" << endl;
+    Borda_Menu();
+    Linha_Menu("CONSULTAR",                    "MOTORES");
+    Linha_Menu("   1  Estado da fabrica",      "   4  Desligar um motor");
+    Linha_Menu("   2  Motores de um tipo",     "   5  Ligar um motor");
+    Linha_Menu("   3  Estado de um motor",     "  10  Manutencao");
+    Linha_Menu("  11  Rankings",               "");
+    Linha_Menu("  16  Historico de avisos",    "FICHEIROS");
+    Linha_Menu("",                             "  12  Relatorio XML");
+    Linha_Menu("ADICIONAR / REMOVER",          "  13  Listagem HTML");
+    Linha_Menu("   6  Adicionar motor",        "");
+    Linha_Menu("   7  Adicionar sensor",       "OUTROS");
+    Linha_Menu("   8  Adicionar utilizador",   "  14  Utilizadores / trocar");
+    Linha_Menu("   9  Remover",                "  15  Velocidade");
+    Linha_Menu("",                             "  17  Testar um aviso");
+    Borda_Menu();
+    Linha_Menu("   0  Continuar a simulacao",  "  99  Sair do programa");
+    Borda_Menu();
+
+    int opcao = Ler_Inteiro("  Opcao: ");
     if (!terminar)
         Executar_Opcao(opcao);
 
@@ -271,7 +408,7 @@ void Simulador::Executar_Opcao(int opcao)
             break;
         case 1:
             if (Tem_Permissao(ut->PodeListar(), "listar"))
-                fab->Listar();
+                fab->Listar(cout, cores);
             break;
         case 2:  Op_Listar_Tipo(); break;
         case 3:  Op_Estado_Motor(); break;
@@ -645,7 +782,8 @@ void Simulador::Op_Velocidade()
     if (ms > 10000)
         ms = 10000;
     pausa_ms = ms;
-    cout << "Cada hora simulada demora agora " << pausa_ms << " ms." << endl;
+    cout << "Cada hora simulada demora agora " << pausa_ms << " ms (de noite "
+         << pausa_ms / 4 << " ms)." << endl;
 }
 
 // ==============================================================================

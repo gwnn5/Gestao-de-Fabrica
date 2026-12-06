@@ -41,10 +41,8 @@ int main()
         return 1;
     }
 
-    fab->Listar();
-
-    // Uma hora simulada por segundo; a tecla M abre o menu
-    Simulador sim(fab, 1000);
+    // Uma hora simulada a cada 2 segundos (de noite mais depressa); a tecla M abre o menu
+    Simulador sim(fab, 2000);
     sim.Executar();
 
     delete fab;     // Apaga tambem os motores, os sensores e os utilizadores adicionados
