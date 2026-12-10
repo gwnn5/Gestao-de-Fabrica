@@ -1,3 +1,7 @@
+/**
+ * @file Motor.cpp
+ * @brief Implementação da classe Motor (textos, setters e ciclo horário comum).
+ */
 #include "Motor.h"
 #include <iostream>
 #include <cstdlib>
@@ -13,7 +17,8 @@ Motor::Motor(int id, string marca, Posicao p,
       Temp_Paragem(t_paragem),
       Estado(STOP),
       Limites{},
-      Valor_Temp_Atual(20.0f)
+      Valor_Temp_Atual(20.0f),
+      Horas_Dia(0)
 {
     Limites.verde.minimo = 0;
     Limites.verde.maximo = (t_aviso > 0) ? (t_aviso - 1) : 0;
@@ -108,6 +113,8 @@ void Motor::Executar_Ciclo(int aquecimento_min, int aquecimento_max)
     float aquecimento = (float)(aquecimento_min + (rand() % amplitude));
     Valor_Temp_Atual += aquecimento;
 
-    // Contabiliza mais uma hora de trabalho concluida
+    // Contabiliza mais uma hora de trabalho concluida: no total (rankings)
+    // e no dia atual (consumo do dia no relatorio)
     Horas_Trabalhadas++;
+    Horas_Dia++;
 }

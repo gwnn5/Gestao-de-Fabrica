@@ -1,3 +1,7 @@
+/**
+ * @file Dispositivo.cpp
+ * @brief Implementação da classe Dispositivo.
+ */
 #include "Dispositivo.h"
 
 Dispositivo::Dispositivo() {

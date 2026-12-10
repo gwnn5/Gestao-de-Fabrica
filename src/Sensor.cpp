@@ -1,3 +1,7 @@
+/**
+ * @file Sensor.cpp
+ * @brief Implementação da classe Sensor (leitura, avaria e alerta comuns).
+ */
 #include "Sensor.h"
 #include <cstdlib>
 #include <string>

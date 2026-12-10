@@ -1,3 +1,7 @@
+/**
+ * @file MotorEletrico.cpp
+ * @brief Implementação da classe MotorEletrico.
+ */
 #include "MotorEletrico.h"
 
 MotorEletrico::MotorEletrico(int id, string marca, Posicao p, float consumo, int t_aviso, int t_paragem, float prob)

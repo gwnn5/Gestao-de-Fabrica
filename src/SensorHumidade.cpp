@@ -1,3 +1,7 @@
+/**
+ * @file SensorHumidade.cpp
+ * @brief Implementação da classe SensorHumidade.
+ */
 #include "SensorHumidade.h"
 #include <iostream>
 

@@ -1,3 +1,7 @@
+/**
+ * @file MotorCombustao.cpp
+ * @brief Implementação da classe MotorCombustao.
+ */
 #include "MotorCombustao.h"
 
 MotorCombustao::MotorCombustao(int id, string marca, Posicao p, float consumo, int t_aviso, int t_paragem, float prob)

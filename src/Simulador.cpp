@@ -1,3 +1,12 @@
+/**
+ * @file Simulador.cpp
+ * @brief Implementação da classe Simulador: ciclo hora a hora, painel,
+ *        tecla M e menu.
+ *
+ * Ler uma tecla sem parar o programa não existe em C++ standard, por isso as
+ * funções de teclado, pausa e cores têm duas versões: Windows (conio.h e
+ * windows.h) e Linux/macOS (termios). Só uma delas é compilada.
+ */
 // As bibliotecas do Windows vem antes dos nossos headers. Os nossos tem
 // "using namespace std" e, a partir do C++17, o std::byte choca com o tipo
 // byte que o windows.h completo define (erro "reference to 'byte' is ambiguous").
@@ -23,17 +32,29 @@ using namespace std;
 
 #ifdef _WIN32
 // No Windows o _getch ja le teclas sem esperar pelo Enter: nada a mudar.
+/// @brief Liga ou desliga a leitura imediata de teclas (no Windows não é preciso fazer nada).
 static void Modo_Tecla_Imediata(bool) {}
+/// @brief Indica se há uma tecla carregada à espera de ser lida.
+/// @return true se houver uma tecla disponível.
 static bool Tecla_Disponivel() { return _kbhit() != 0; }
+/// @brief Lê uma tecla sem esperar pelo Enter.
+/// @return Código da tecla.
 static int Ler_Tecla() { return _getch(); }
+/// @brief Espera um tempo sem gastar processador.
+/// @param ms Milissegundos a esperar.
 static void Esperar_ms(int ms) { Sleep(ms); }
 
 #ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
 #define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004   // Falta nos headers do MinGW mais antigos
 #endif
 
-// A consola do Windows 10/11 so percebe os codigos de cor (e o de limpar
-// o ecra) depois de ligado este modo. Devolve false se nao for possivel.
+/**
+ * @brief Liga as cores na consola.
+ *
+ * A consola do Windows 10/11 só percebe os códigos de cor (e o de limpar
+ * o ecrã) depois de ligado o modo de terminal virtual.
+ * @return false se não for possível (ex.: a saída foi redirecionada para um ficheiro).
+ */
 static bool Ativar_Cores()
 {
     HANDLE consola = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -48,11 +69,17 @@ static bool Ativar_Cores()
 #include <unistd.h>
 #include <sys/select.h>
 
-static struct termios terminal_original;
-static bool terminal_alterado = false;
+static struct termios terminal_original;   ///< Configuração do terminal antes da simulação (Linux/macOS).
+static bool terminal_alterado = false;     ///< true enquanto o terminal está em modo de tecla imediata.
 
-// Durante a simulacao o terminal entrega cada tecla logo que e carregada,
-// sem a mostrar; no menu volta ao modo normal (linha a linha, com eco).
+/**
+ * @brief Liga ou desliga a leitura imediata de teclas.
+ *
+ * Durante a simulação o terminal entrega cada tecla logo que é carregada,
+ * sem a mostrar; no menu volta ao modo normal (linha a linha, com eco).
+ * No Windows esta função não faz nada, porque o _getch já lê sem esperar pelo Enter.
+ * @param ativo true para o modo de tecla imediata; false para o modo normal.
+ */
 static void Modo_Tecla_Imediata(bool ativo)
 {
     if (ativo && !terminal_alterado)
@@ -74,6 +101,12 @@ static void Modo_Tecla_Imediata(bool ativo)
     }
 }
 
+/**
+ * @brief Indica se há uma tecla carregada à espera de ser lida, sem bloquear.
+ *
+ * No Windows usa _kbhit(); em Linux/macOS usa select() com tempo de espera zero.
+ * @return true se houver uma tecla disponível.
+ */
 static bool Tecla_Disponivel()
 {
     fd_set fds;
@@ -85,6 +118,12 @@ static bool Tecla_Disponivel()
     return select(STDIN_FILENO + 1, &fds, NULL, NULL, &espera) > 0;
 }
 
+/**
+ * @brief Lê uma tecla sem esperar pelo Enter.
+ *
+ * No Windows usa _getch(); em Linux/macOS lê um carácter do terminal.
+ * @return Código da tecla, ou -1 se a entrada tiver acabado.
+ */
 static int Ler_Tecla()
 {
     char c;
@@ -93,10 +132,20 @@ static int Ler_Tecla()
     return -1;   // Fim da entrada
 }
 
+/**
+ * @brief Espera um tempo sem gastar processador (Sleep no Windows, usleep em Linux/macOS).
+ * @param ms Milissegundos a esperar.
+ */
 static void Esperar_ms(int ms) { usleep(ms * 1000); }
 
-// Os terminais de Linux/macOS ja percebem as cores; so nao se usam
-// quando a saida vai para um ficheiro em vez do ecra.
+/**
+ * @brief Liga as cores na consola.
+ *
+ * Os terminais de Linux/macOS já percebem as cores; só não se usam
+ * quando a saída vai para um ficheiro em vez do ecrã. No Windows é
+ * preciso ligar o modo de terminal virtual.
+ * @return true se a saída for um terminal que aceita cores.
+ */
 static bool Ativar_Cores() { return isatty(STDOUT_FILENO) != 0; }
 #endif
 
@@ -105,14 +154,23 @@ static bool Ativar_Cores() { return isatty(STDOUT_FILENO) != 0; }
 // As cores (COR_VERDE, ...) estao no uteis.h, porque a Fabrica tambem as usa.
 // ==============================================================================
 
-static const int LARGURA = 78;   // Largura das linhas do painel
+static const int LARGURA = 78;   ///< Largura das linhas do painel.
 
+/**
+ * @brief Linha horizontal com a largura do painel.
+ * @param c Carácter usado para desenhar a linha (ex.: '=' ou '-').
+ * @return Texto com LARGURA caracteres iguais.
+ */
 static string Linha(char c)
 {
     return string(LARGURA, c);
 }
 
-// Texto de um estado de motor, para mostrar no painel e no menu
+/**
+ * @brief Texto de um estado de motor, para mostrar no painel e no menu.
+ * @param e Estado do motor.
+ * @return "STOP", "START", "RUN" ou "AVARIADO".
+ */
 static string Texto_Estado(ESTADO_MOTOR e)
 {
     switch (e)
@@ -125,7 +183,12 @@ static string Texto_Estado(ESTADO_MOTOR e)
     return "?";
 }
 
-// Cor de uma linha de aviso, conforme a gravidade do que diz
+/**
+ * @brief Cor de uma linha de aviso, conforme a gravidade do que diz.
+ * @param linha Texto do aviso.
+ * @return Vermelho (avaria, VERMELHO, míssil, fumo), amarelo (AMARELO, alerta,
+ *         humidade, luz), ciano (eventos ">>") ou a cor normal.
+ */
 static const char *Cor_Do_Aviso(const string &linha)
 {
     if (linha.find("VERMELHO") != string::npos || linha.find("AVARIOU") != string::npos ||
@@ -139,13 +202,18 @@ static const char *Cor_Do_Aviso(const string &linha)
     return COR_NORMAL;
 }
 
-// Uma linha do menu: duas colunas dentro da caixa
+/**
+ * @brief Escreve uma linha do menu: duas colunas dentro da caixa.
+ * @param esquerda Texto da coluna da esquerda.
+ * @param direita Texto da coluna da direita.
+ */
 static void Linha_Menu(const string &esquerda, const string &direita)
 {
     cout << "  | " << setw(32) << left << esquerda
          << "| " << setw(31) << left << direita << "|" << endl;
 }
 
+/// @brief Escreve a borda horizontal da caixa do menu.
 static void Borda_Menu()
 {
     cout << "  +" << string(66, '-') << "+" << endl;

@@ -1,3 +1,7 @@
+/**
+ * @file SensorMissil.cpp
+ * @brief Implementação da classe SensorMissil.
+ */
 #include "SensorMissil.h"
 #include <iostream>
 #include <cstdlib>

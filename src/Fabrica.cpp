@@ -1,3 +1,8 @@
+/**
+ * @file Fabrica.cpp
+ * @brief Implementação da classe Fabrica: gestão, Load do XML, relatórios,
+ *        rankings, simulação de cada hora e reações aos avisos dos sensores.
+ */
 #include "Fabrica.h"
 #include "uteis.h"
 #include "Motor.h"
@@ -28,9 +33,11 @@ using namespace std;
 // FUNÇÕES AUXILIARES (enums para texto)
 // ==============================================================================
 
-// Converte o enumerador ESTADO_MOTOR para uma string reconhecida pelo simulador XML.
-// e: O estado atual do motor (STOP, START, RUN, AVARIADO).
-// Devolve string com o texto exato exigido pelas tags do simulador gráfico.
+/**
+ * @brief Converte o enumerador ESTADO_MOTOR para o texto usado no XML do simulador.
+ * @param e Estado do motor (STOP, START, RUN, AVARIADO).
+ * @return Texto exato exigido pelas tags do simulador gráfico.
+ */
 string EstadoParaString(ESTADO_MOTOR e) {
     switch(e) {
         case STOP: return "STOP";
@@ -41,9 +48,11 @@ string EstadoParaString(ESTADO_MOTOR e) {
     }
 }
 
-// Converte o enumerador CLASSE_TEMP para uma string de cor reconhecida pelo simulador XML.
-// c: A classe de temperatura atual do motor (VERDE, AMARELO, VERMELHO).
-// Devolve string com a cor correspondente para visualização no simulador.
+/**
+ * @brief Converte o enumerador CLASSE_TEMP para o texto de cor usado no XML do simulador.
+ * @param c Classe de temperatura do motor (VERDE, AMARELO, VERMELHO).
+ * @return Cor correspondente, para visualização no simulador.
+ */
 string CorParaString(CLASSE_TEMP c) {
     switch(c) {
         case VERDE: return "VERDE";
@@ -326,7 +335,12 @@ ESTADO_MOTOR Fabrica::Get_Estado(int id_motor)
 // f: Stream de saída (por omissão, o ecrã).
 // ---------- Ajudas para as tabelas do Listar ----------
 
-// Devolve o código de cor, ou "" quando não se usam cores (ex.: ficheiro).
+/**
+ * @brief Código de cor ANSI, só quando se usam cores.
+ * @param cores true se a saída aceita cores.
+ * @param codigo Código da cor (ex.: COR_VERDE).
+ * @return O próprio código, ou "" quando não se usam cores (ex.: ficheiro).
+ */
 static string Cor(bool cores, const char *codigo)
 {
     if (cores)
@@ -334,6 +348,11 @@ static string Cor(bool cores, const char *codigo)
     return "";
 }
 
+/**
+ * @brief Cor usada na tabela para o estado de um motor.
+ * @param e Estado do motor.
+ * @return Verde para RUN, ciano para START, cinzento para STOP e vermelho para AVARIADO.
+ */
 static const char *Cor_Do_Estado(ESTADO_MOTOR e)
 {
     switch (e)
@@ -346,6 +365,11 @@ static const char *Cor_Do_Estado(ESTADO_MOTOR e)
     return COR_NORMAL;
 }
 
+/**
+ * @brief Cor usada na tabela para a classe de temperatura de um motor.
+ * @param c Classe de temperatura.
+ * @return Código ANSI da cor com o mesmo nome (verde, amarelo ou vermelho).
+ */
 static const char *Cor_Da_Classe(CLASSE_TEMP c)
 {
     switch (c)
@@ -357,7 +381,11 @@ static const char *Cor_Da_Classe(CLASSE_TEMP c)
     return COR_NORMAL;
 }
 
-// Nome curto de um tipo: "MCOMBUSTAO" -> "Combustao", "SHUMIDADE" -> "Humidade"
+/**
+ * @brief Nome curto de um tipo, para as tabelas.
+ * @param tipo Etiqueta do XML (ex.: "MCOMBUSTAO", "SHUMIDADE").
+ * @return Nome sem a primeira letra e em minúsculas (ex.: "Combustao", "Humidade").
+ */
 static string Nome_Do_Tipo(const string &tipo)
 {
     if (tipo.size() < 2)
@@ -368,7 +396,12 @@ static string Nome_Do_Tipo(const string &tipo)
     return nome;
 }
 
-// Corta um texto para caber numa coluna da tabela
+/**
+ * @brief Corta um texto para caber numa coluna da tabela.
+ * @param texto Texto original.
+ * @param maximo Número máximo de caracteres.
+ * @return O texto, com no máximo 'maximo' caracteres.
+ */
 static string Cortar(const string &texto, size_t maximo)
 {
     if (texto.size() <= maximo)
@@ -467,7 +500,11 @@ void Fabrica::Listar_Tabela(ostream &f, bool cores)
     f.flags(formato);
 }
 
-// Converte um texto para maiúsculas (para comparar tipos sem ligar a maiúsculas).
+/**
+ * @brief Converte um texto para maiúsculas (para comparar tipos sem ligar a maiúsculas).
+ * @param s Texto original.
+ * @return O texto em maiúsculas.
+ */
 static string Maiusculas(string s)
 {
     for (size_t i = 0; i < s.size(); i++)
@@ -554,7 +591,11 @@ Sensor *Fabrica::Criar_Sensor(string tipo, int id, string marca, Posicao p,
 // escrito exatamente como o exemplo. Aqui só se convertem os textos.
 // ==============================================================================
 
-// Tira espaços, tabs e mudanças de linha do início e do fim.
+/**
+ * @brief Tira espaços, tabs e mudanças de linha do início e do fim.
+ * @param s Texto original.
+ * @return O texto sem espaços nas pontas.
+ */
 static string Aparar(const string &s)
 {
     size_t ini = s.find_first_not_of(" \t\r\n");
@@ -564,8 +605,12 @@ static string Aparar(const string &s)
     return s.substr(ini, fim - ini + 1);
 }
 
-// Texto -> inteiro. Aceita um '%' no fim ("85%" -> 85).
-// Devolve false se o texto não for um número inteiro.
+/**
+ * @brief Converte texto em inteiro. Aceita um '%' no fim ("85%" dá 85).
+ * @param s Texto a converter.
+ * @param valor Recebe o número lido (só é alterado se a conversão correr bem).
+ * @return false se o texto não for um número inteiro.
+ */
 static bool Texto_Para_Int(string s, int &valor)
 {
     s = Aparar(s);
@@ -581,7 +626,12 @@ static bool Texto_Para_Int(string s, int &valor)
     return true;
 }
 
-// Texto -> decimal. Aceita vírgula decimal ("0,5") e '%' no fim.
+/**
+ * @brief Converte texto em número decimal. Aceita vírgula decimal ("0,5") e '%' no fim.
+ * @param s Texto a converter.
+ * @param valor Recebe o número lido (só é alterado se a conversão correr bem).
+ * @return false se o texto não for um número.
+ */
 static bool Texto_Para_Float(string s, float &valor)
 {
     s = Aparar(s);
@@ -600,7 +650,15 @@ static bool Texto_Para_Float(string s, float &valor)
     return true;
 }
 
-// Texto "a,b" -> dois inteiros ("0, 80" -> 0 e 80; "100,120" -> 100 e 120).
+/**
+ * @brief Converte um texto "a,b" em dois inteiros ("0, 80" dá 0 e 80; "100,120" dá 100 e 120).
+ *
+ * Usado nas faixas de temperatura, nas posições e na dimensão da fábrica.
+ * @param s Texto a converter.
+ * @param a Recebe o primeiro número.
+ * @param b Recebe o segundo número.
+ * @return false se o texto não tiver dois inteiros separados por vírgula.
+ */
 static bool Texto_Para_Par(const string &s, int &a, int &b)
 {
     size_t virgula = s.find(',');
@@ -618,6 +676,15 @@ static bool Texto_Para_Par(const string &s, int &a, int &b)
 // estiver mal escrito, devolvem o valor por omissão e, quando 'avisar' é
 // true, dizem onde está o problema ('onde', ex.: "MCOMBUSTAO 100").
 
+/**
+ * @brief Lê o texto de uma tag filha (sem espaços nas pontas).
+ * @param no Nó XML onde procurar.
+ * @param tag Nome da tag (ex.: "MARCA").
+ * @param omissao Valor devolvido se a tag faltar.
+ * @param onde Descrição do sítio, para a mensagem de aviso (ex.: "MCOMBUSTAO 100").
+ * @param avisar true para escrever um aviso se a tag faltar.
+ * @return O texto da tag, ou 'omissao'.
+ */
 static string Ler_Texto(pugi::xml_node no, const char *tag, const string &omissao,
                         const string &onde, bool avisar = true)
 {
@@ -631,6 +698,15 @@ static string Ler_Texto(pugi::xml_node no, const char *tag, const string &omissa
     return Aparar(t.child_value());
 }
 
+/**
+ * @brief Lê um inteiro de uma tag filha.
+ * @param no Nó XML onde procurar.
+ * @param tag Nome da tag (ex.: "ID").
+ * @param omissao Valor devolvido se a tag faltar ou não for um inteiro.
+ * @param onde Descrição do sítio, para a mensagem de aviso.
+ * @param avisar true para escrever um aviso em caso de problema.
+ * @return O número lido, ou 'omissao'.
+ */
 static int Ler_Int(pugi::xml_node no, const char *tag, int omissao,
                    const string &onde, bool avisar = true)
 {
@@ -649,6 +725,15 @@ static int Ler_Int(pugi::xml_node no, const char *tag, int omissao,
     return omissao;
 }
 
+/**
+ * @brief Lê um número decimal de uma tag filha.
+ * @param no Nó XML onde procurar.
+ * @param tag Nome da tag (ex.: "CONSUMO_HORA").
+ * @param omissao Valor devolvido se a tag faltar ou não for um número.
+ * @param onde Descrição do sítio, para a mensagem de aviso.
+ * @param avisar true para escrever um aviso em caso de problema.
+ * @return O número lido, ou 'omissao'.
+ */
 static float Ler_Float(pugi::xml_node no, const char *tag, float omissao,
                        const string &onde, bool avisar = true)
 {
@@ -667,6 +752,13 @@ static float Ler_Float(pugi::xml_node no, const char *tag, float omissao,
     return omissao;
 }
 
+/**
+ * @brief Lê uma posição "x,y" de uma tag filha.
+ * @param no Nó XML onde procurar.
+ * @param tag Nome da tag (ex.: "POSICAO").
+ * @param onde Descrição do sítio, para a mensagem de aviso.
+ * @return A posição lida, ou (0, 0) se a tag faltar ou estiver mal escrita.
+ */
 static Posicao Ler_Posicao(pugi::xml_node no, const char *tag, const string &onde)
 {
     Posicao p;
@@ -681,8 +773,15 @@ static Posicao Ler_Posicao(pugi::xml_node no, const char *tag, const string &ond
     return p;
 }
 
-// Lê as faixas VERDE, AMARELO e VERMELHO e a probabilidade de avaria de
-// um tipo de motor. Se o tipo não estiver definido, ficam os valores por omissão.
+/**
+ * @brief Lê as faixas VERDE, AMARELO e VERMELHO e a probabilidade de avaria de um tipo de motor.
+ *
+ * Se o tipo não estiver definido no XML, ficam os valores por omissão.
+ * @param def Nó DEFINICOES do XML.
+ * @param tipo Etiqueta do tipo de motor (ex.: "MCOMBUSTAO").
+ * @param lim Recebe as faixas de temperatura lidas.
+ * @param prob Recebe a probabilidade de avaria lida.
+ */
 static void Ler_Definicao_Motor(pugi::xml_node def, const char *tipo, LimitesTemp &lim, float &prob)
 {
     pugi::xml_node t = def.child(tipo);
@@ -704,18 +803,32 @@ static void Ler_Definicao_Motor(pugi::xml_node def, const char *tipo, LimitesTem
     prob = Ler_Float(t, "PROB_AVARIA", prob, onde);
 }
 
+/**
+ * @brief Indica se uma etiqueta do XML é um tipo de motor conhecido.
+ * @param tipo Etiqueta do XML.
+ * @return true para "MCOMBUSTAO", "MELETRICO" ou "MINDUCAO".
+ */
 static bool Tipo_Motor_Valido(const string &tipo)
 {
     return tipo == "MCOMBUSTAO" || tipo == "MELETRICO" || tipo == "MINDUCAO";
 }
 
+/**
+ * @brief Indica se uma etiqueta do XML é um tipo de sensor conhecido.
+ * @param tipo Etiqueta do XML.
+ * @return true para "SHUMIDADE", "SLUZ", "SFUMO", "SMISSIL", "STEMPERATURA" ou "SFOGO".
+ */
 static bool Tipo_Sensor_Valido(const string &tipo)
 {
     return tipo == "SHUMIDADE" || tipo == "SLUZ" || tipo == "SFUMO" ||
            tipo == "SMISSIL" || tipo == "STEMPERATURA" || tipo == "SFOGO";
 }
 
-// Converte o texto do XML ("RUN", "START", ...) no enum ESTADO_MOTOR.
+/**
+ * @brief Converte o texto do XML ("RUN", "START", ...) no enum ESTADO_MOTOR.
+ * @param s Texto do XML.
+ * @return O estado correspondente (STOP se o texto não for reconhecido).
+ */
 static ESTADO_MOTOR Texto_Para_Estado(const string &s)
 {
     if (s == "RUN")      return RUN;
@@ -724,7 +837,12 @@ static ESTADO_MOTOR Texto_Para_Estado(const string &s)
     return STOP;
 }
 
-// Número da linha onde está a posição 'offset' do ficheiro (para as mensagens de erro).
+/**
+ * @brief Número da linha onde está uma posição do ficheiro (para as mensagens de erro do Load).
+ * @param ficheiro Caminho do ficheiro XML.
+ * @param offset Posição do erro, em bytes, dada pela pugixml.
+ * @return Número da linha (a contar de 1).
+ */
 static int Linha_Do_Erro(const string &ficheiro, ptrdiff_t offset)
 {
     ifstream in(ficheiro.c_str(), ios::binary);
@@ -895,7 +1013,13 @@ bool Fabrica::Load(const string &ficheiro)
     return true;
 }
 
-// Escreve o bloco de definicoes de um tipo de motor no formato esperado pelo simulador.
+/**
+ * @brief Escreve o bloco de definições de um tipo de motor no formato esperado pelo simulador.
+ * @param out Ficheiro XML aberto.
+ * @param tag Etiqueta do tipo de motor (ex.: "MELETRICO").
+ * @param lim Faixas de temperatura do tipo.
+ * @param prob Probabilidade de avaria do tipo.
+ */
 static void Escrever_Definicao_Motor(ofstream &out, const string &tag, const LimitesTemp &lim, float prob)
 {
     out << "\t\t<" << tag << ">\n";
@@ -946,16 +1070,19 @@ void Fabrica::Relatorio(string fich_xml) {
         out << "\t\t\t<ESTADO_ATUAL>" << m->GetEstadoString() << "</ESTADO_ATUAL>\n";
         out << "\t\t\t<ESTADO_COR>" << m->GetCorString() << "</ESTADO_COR>\n";
 
-        float consumo_motor_dia = m->Get_Consumo() * m->Get_Horas_Trabalhadas();
+        // O consumo do dia usa so as horas trabalhadas hoje (desde a abertura);
+        // as horas totais continuam no relatorio para os rankings
+        float consumo_motor_dia = m->Get_Consumo() * m->Get_Horas_Dia();
         out << "\t\t\t<CONSUMO_HORA>" << m->Get_Consumo() << "</CONSUMO_HORA>\n";
         out << "\t\t\t<HORAS_TRABALHADAS>" << m->Get_Horas_Trabalhadas() << "</HORAS_TRABALHADAS>\n";
+        out << "\t\t\t<HORAS_DIA>" << m->Get_Horas_Dia() << "</HORAS_DIA>\n";
         out << "\t\t\t<CONSUMO_DIA>" << consumo_motor_dia << "</CONSUMO_DIA>\n";
 
         Posicao p = m->Get_Pos();
         out << "\t\t\t<POSICAO>" << p.x << "," << p.y << "</POSICAO>\n";
         out << "\t\t</" << m->Get_Tipo() << ">\n";
 
-        // Acumula o consumo diario do motor (consumo por hora * horas trabalhadas)
+        // Acumula o consumo diario do motor (consumo por hora * horas trabalhadas hoje)
         consumo_total_dia += consumo_motor_dia;
     }
     out << "\t</MOTORES>\n";
@@ -1089,8 +1216,14 @@ bool Fabrica::Manutencao() {
 // ESTATISTICAS E RANKINGS
 // ==============================================================================
 
-// Comparador auxiliar para ordenar marcas por total de avarias (decrescente).
-// Em caso de empate, ordena alfabeticamente pelo nome da marca.
+/**
+ * @brief Comparador para ordenar marcas por total de avarias (decrescente).
+ *
+ * Em caso de empate, ordena alfabeticamente pelo nome da marca.
+ * @param a Par (marca, total de avarias).
+ * @param b Par (marca, total de avarias).
+ * @return true se 'a' deve ficar antes de 'b'.
+ */
 static bool Comparar_Marcas_Avarias(const pair<string, int> &a, const pair<string, int> &b)
 {
     if (a.second != b.second)
@@ -1100,8 +1233,14 @@ static bool Comparar_Marcas_Avarias(const pair<string, int> &a, const pair<strin
     return a.first < b.first;
 }
 
-// Comparador auxiliar para ordenar motores por horas trabalhadas (decrescente).
-// Em caso de empate, ordena pelo ID crescente.
+/**
+ * @brief Comparador para ordenar motores por horas trabalhadas (decrescente).
+ *
+ * Em caso de empate, ordena pelo ID crescente.
+ * @param a Primeiro motor.
+ * @param b Segundo motor.
+ * @return true se 'a' deve ficar antes de 'b'.
+ */
 static bool Comparar_Mais_Trabalhadores(const Motor *a, const Motor *b)
 {
     if (a->Get_Horas_Trabalhadas() != b->Get_Horas_Trabalhadas())
@@ -1406,7 +1545,12 @@ bool Fabrica::Forcar_Valor_Sensor(int id, float valor)
 // AVISOS DOS SENSORES
 // ==============================================================================
 
-// Distância em linha reta entre duas posições da fábrica.
+/**
+ * @brief Distância em linha reta entre duas posições da fábrica.
+ * @param a Primeira posição.
+ * @param b Segunda posição.
+ * @return Distância euclidiana entre 'a' e 'b'.
+ */
 static double Distancia(Posicao a, Posicao b)
 {
     double dx = a.x - b.x;
@@ -1547,6 +1691,10 @@ int Fabrica::Executar_Hora(int hora, int dia)
 
     if (hora == Hora_abertura.horas)
     {
+        // Começa um novo dia de trabalho: o consumo do dia volta a contar do zero
+        list<Motor *>::iterator itDia;
+        for (itDia = listaMotores.begin(); itDia != listaMotores.end(); itDia++)
+            (*itDia)->Novo_Dia();
         Arrancar_Motores();
         cout << "  >> A fabrica abriu: motores em arranque." << endl;
     }

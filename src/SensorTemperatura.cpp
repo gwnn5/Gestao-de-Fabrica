@@ -1,3 +1,7 @@
+/**
+ * @file SensorTemperatura.cpp
+ * @brief Implementação da classe SensorTemperatura.
+ */
 #include "SensorTemperatura.h"
 #include <iostream>
 

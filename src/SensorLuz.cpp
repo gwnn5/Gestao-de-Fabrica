@@ -1,12 +1,19 @@
+/**
+ * @file SensorLuz.cpp
+ * @brief Implementação da classe SensorLuz.
+ */
 #include "SensorLuz.h"
 #include <iostream>
 #include <cstdlib>
 
 using namespace std;
 
-// Luminosidade tipica de cada hora do dia (0 = noite escura, 100 = sol forte).
-// As 16h ja esta a escurecer: com o aviso a 50 (como no XML de exemplo), o
-// alerta dispara a hora de fecho da fabrica.
+/**
+ * @brief Luminosidade típica de cada hora do dia (0 = noite escura, 100 = sol forte).
+ *
+ * Às 16h já está a escurecer: com o aviso a 50 (como no XML de exemplo), o
+ * alerta dispara à hora de fecho da fábrica.
+ */
 static const int LUZ_POR_HORA[24] = {
       0,   0,   0,   0,   0,   0,   5,  30,    //  0h a  7h
      60,  75,  85,  95, 100, 100,  95,  80,    //  8h a 15h

@@ -1,3 +1,7 @@
+/**
+ * @file SensorFogo.cpp
+ * @brief Implementação da classe SensorFogo.
+ */
 #include "SensorFogo.h"
 #include <iostream>
 #include <cstdlib>

@@ -1,3 +1,7 @@
+/**
+ * @file SensorFumo.cpp
+ * @brief Implementação da classe SensorFumo.
+ */
 #include "SensorFumo.h"
 #include <iostream>
 #include <cstdlib>
