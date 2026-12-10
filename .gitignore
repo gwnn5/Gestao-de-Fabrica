@@ -10,3 +10,6 @@ Simulador.xml
 Relatorio.xml
 Fabrica.html
 Estado.txt
+
+# Documentacao gerada pelo Doxygen (gera-se a partir do doxyfile)
+doxygen/html/
