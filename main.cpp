@@ -6,6 +6,10 @@
 /**
  * @mainpage Gestão de Fábrica
  *
+ * @authors Afonso Almeida (33826)
+ * @authors Kauan Santos (32359)
+ * @authors Weina Guan (33594)
+ *
  * @section intro Introdução
  *
  * Programa em C++ que simula a gestão (domótica e controlo de motores) de uma
